@@ -190,3 +190,28 @@ describe("offline conversions", () => {
     expect(r.ok && r.event.consent).toEqual({ ad_storage: "denied", ad_user_data: "denied" });
   });
 });
+
+describe("missing timestamps", () => {
+  it("are rejected before the signature is checked", () => {
+    expect(
+      verifyHubspotV3({
+        secret: SECRET,
+        method: "POST",
+        url: "u",
+        body: "",
+        signature: "",
+        timestampMs: Number.NaN,
+        nowMs: 1,
+      }),
+    ).toEqual({ ok: false, reason: "missing timestamp" });
+    expect(
+      verifySalesforce({
+        secret: SECRET,
+        body: "",
+        signature: "",
+        timestampSec: Number.NaN,
+        nowSec: 1,
+      }),
+    ).toEqual({ ok: false, reason: "missing timestamp" });
+  });
+});

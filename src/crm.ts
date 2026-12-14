@@ -38,6 +38,7 @@ export function verifyHubspotV3(input: {
   timestampMs: number;
   nowMs: number;
 }): Verified {
+  if (!Number.isFinite(input.timestampMs)) return { ok: false, reason: "missing timestamp" };
   if (Math.abs(input.nowMs - input.timestampMs) > MAX_AGE_MS)
     return { ok: false, reason: "stale timestamp" };
   const expected = createHmac("sha256", input.secret)
@@ -59,6 +60,7 @@ export function verifySalesforce(input: {
   timestampSec: number;
   nowSec: number;
 }): Verified {
+  if (!Number.isFinite(input.timestampSec)) return { ok: false, reason: "missing timestamp" };
   if (Math.abs(input.nowSec - input.timestampSec) * 1000 > MAX_AGE_MS) {
     return { ok: false, reason: "stale timestamp" };
   }
