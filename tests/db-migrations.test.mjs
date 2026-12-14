@@ -1,0 +1,45 @@
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import pg from "pg";
+import { runMigrations } from "../lib/migrate.mjs";
+import { lastSuccessDate, recordRun, saveMetrics } from "../lib/metrics-store.mjs";
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe("database", { skip: !url && "TEST_DATABASE_URL not set" }, () => {
+  let pool;
+  before(async () => {
+    pool = new pg.Pool({ connectionString: url, max: 2 });
+    await pool.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await pool.query(`CREATE TABLE "user" (id text PRIMARY KEY)`); // created by Better Auth in real installs
+    await pool.query(`INSERT INTO "user" (id) VALUES ('u1')`);
+  });
+  after(async () => { await pool?.end(); });
+
+  it("applies migrations once and is safe to run again", async () => {
+    const first = await runMigrations(pool);
+    const second = await runMigrations(pool);
+    assert.ok(first.length >= 2);
+    assert.deepEqual(second, []);
+    const { rows } = await pool.query("SELECT to_regclass('daily_campaign_metrics') AS t, to_regclass('instance_settings') AS s");
+    assert.ok(rows[0].t && rows[0].s);
+  });
+
+  it("upserts metrics so a re-pulled day replaces, not adds", async () => {
+    const row = { date: "2026-12-01", provider: "google", accountId: "111", campaignId: "1", campaignName: "Brand", spend: 10, impressions: 100, clicks: 5, conversions: 1, revenue: 30 };
+    await saveMetrics(pool, [row]);
+    await saveMetrics(pool, [{ ...row, spend: 12, conversions: 2 }]);
+    const { rows } = await pool.query("SELECT spend, conversions FROM daily_campaign_metrics");
+    assert.equal(rows.length, 1);
+    assert.equal(Number(rows[0].spend), 12);
+    assert.equal(Number(rows[0].conversions), 2);
+  });
+
+  it("remembers the last successful sync per account", async () => {
+    const account = { userId: "u1", provider: "google", accountId: "111" };
+    assert.equal(await lastSuccessDate(pool, account), null);
+    await recordRun(pool, { ...account, status: "ok", startDate: "2026-11-15", endDate: "2026-12-14", rows: 3, error: null });
+    await recordRun(pool, { ...account, status: "error", startDate: "2026-12-06", endDate: "2026-12-15", rows: 0, error: "x" });
+    assert.equal(await lastSuccessDate(pool, account), "2026-12-14");
+  });
+});

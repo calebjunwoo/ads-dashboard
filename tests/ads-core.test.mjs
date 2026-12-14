@@ -55,3 +55,12 @@ describe("OAuth state ownership and expiry", () => {
     assert.equal(verifyOAuthState(state, { provider: "meta", userId: "user-a", secret, now: now + 600_001 }), false);
   });
 });
+
+describe("campaign ids", () => {
+  it("keeps Google and Meta campaign ids so renamed campaigns stay one row", () => {
+    const g = normalizeGoogle([{ segments: { date: "2026-12-01" }, campaign: { id: "77", name: "Brand" }, metrics: {} }]);
+    const m = normalizeMeta([{ date_start: "2026-12-01", campaign_id: "88", campaign_name: "Prospecting" }]);
+    assert.equal(g[0].campaignId, "77");
+    assert.equal(m[0].campaignId, "88");
+  });
+});

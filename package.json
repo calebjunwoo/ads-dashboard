@@ -16,7 +16,8 @@
     "security:secrets": "gitleaks git --redact --no-banner",
     "security:static": "node scripts/security-static.mjs",
     "security:check": "npm run security:secrets && npm run security:static && npm run security:audit",
-    "browser": "playwright-cli"
+    "browser": "playwright-cli",
+    "db:migrate": "node scripts/db-setup.mjs"
   },
   "dependencies": {
     "better-auth": "^1.7.0",

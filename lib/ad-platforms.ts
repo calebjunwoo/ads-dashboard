@@ -58,7 +58,7 @@ export async function fetchReport(userId: string, provider: Provider, params: { 
   if (provider === "google") {
     const id = digits(params.accountId, "Google Ads customer ID");
     const credentials = connected.credentials as GoogleCredentials;
-    const query = `SELECT segments.date, campaign.name, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${params.startDate}' AND '${params.endDate}' ORDER BY segments.date`;
+    const query = `SELECT segments.date, campaign.id, campaign.name, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${params.startDate}' AND '${params.endDate}' ORDER BY segments.date`;
     const headers = await googleHeaders(credentials.refreshToken, params.managerId);
     const rows: Record<string, any>[] = [];
     const seen = new Set<string>();
