@@ -1,11 +1,6 @@
 {
   "files": {
-    "includes": [
-      "src/**",
-      "test/**",
-      "scripts/**",
-      "mock/**"
-    ]
+    "includes": ["src/**", "test/**", "scripts/**", "mock/**"]
   },
   "formatter": {
     "indentStyle": "space",
@@ -18,9 +13,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "test/**"
-      ],
+      "includes": ["test/**"],
       "linter": {
         "rules": {
           "suspicious": {
