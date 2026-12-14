@@ -1,0 +1,11 @@
+export type StoreDay = { date: string; orders: number; revenue: number; currency: string | null };
+export type Ga4Day = { date: string; sessions: number; orders: number; revenue: number };
+export type Rate = { date: string; base: string; quote: string; rate: number; source: "ecb" | "manual" };
+export function normalizeGa4Report(report: Record<string, any>): Ga4Day[];
+export function aggregateShopifyOrders(orders: Array<Record<string, any>>, timeZone: string): StoreDay[];
+export function parseFrankfurter(body: Record<string, any>): Rate[];
+export function makeConverter(rates: Rate[]): (amount: number, from: string | null, to: string, date: string) => number | null;
+export function blend(ads: { spend: number; revenue: number }, store: { revenue: number; orders: number }): { storeRevenue: number; orders: number; mer: number | null; claimRatio: number | null; costPerOrder: number | null };
+export type CombinedDay = { date: string; orders: number; revenue: number; sessions: number; source: "ga4" | "shopify" | null };
+export function combineStoreDays(rows: Array<{ date: string; kind: "ga4" | "shopify"; sourceId: string; orders: number; revenue: number; sessions: number; currency: string | null }>, currency: string, convert: ReturnType<typeof makeConverter>): { days: CombinedDay[]; missingRates: number };
+export function convertMetricRows<R extends { date: string; provider: string; accountId: string; spend: number; revenue: number }>(rows: R[], accountCurrency: Record<string, string | null>, currency: string, convert: ReturnType<typeof makeConverter>): { rows: R[]; missing: Array<{ provider: string; accountId: string; currency: string }> };

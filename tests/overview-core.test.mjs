@@ -70,3 +70,16 @@ describe("zero against zero", () => {
     assert.equal(compare({ revenue: 0 }, { revenue: 0 }).revenue, 0);
   });
 });
+
+describe("demo store data", () => {
+  it("records less revenue than the platforms claim, every day", async () => {
+    const { demoStoreRows } = await import("../lib/overview-core.mjs");
+    const ads = demoRows("2026-12-14", 30);
+    const store = demoStoreRows("2026-12-14", 30);
+    assert.equal(store.length, 60); // Shopify and GA4 per day
+    for (const day of store.filter(r => r.kind === "shopify")) {
+      const claimed = ads.filter(r => r.date === day.date).reduce((s, r) => s + r.revenue, 0);
+      assert.ok(day.revenue < claimed && day.revenue > 0);
+    }
+  });
+});

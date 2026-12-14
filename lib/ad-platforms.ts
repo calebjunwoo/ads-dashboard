@@ -58,7 +58,7 @@ export async function fetchReport(userId: string, provider: Provider, params: { 
   if (provider === "google") {
     const id = digits(params.accountId, "Google Ads customer ID");
     const credentials = connected.credentials as GoogleCredentials;
-    const query = `SELECT segments.date, campaign.id, campaign.name, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${params.startDate}' AND '${params.endDate}' ORDER BY segments.date`;
+    const query = `SELECT segments.date, customer.currency_code, campaign.id, campaign.name, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date BETWEEN '${params.startDate}' AND '${params.endDate}' ORDER BY segments.date`;
     const headers = await googleHeaders(credentials.refreshToken, params.managerId);
     const rows: Record<string, any>[] = [];
     const seen = new Set<string>();
@@ -80,7 +80,7 @@ export async function fetchReport(userId: string, provider: Provider, params: { 
   const credentials = connected.credentials as MetaCredentials;
   if (credentials.expiresAt && credentials.expiresAt < Date.now()) throw new Error("Meta connection expired. Reconnect Meta Ads.");
   const proof = createHmac("sha256", required("META_APP_SECRET")).update(credentials.accessToken).digest("hex");
-  let next: string | null = `https://graph.facebook.com/${graphVersion}/act_${id}/insights?${new URLSearchParams({ fields: "campaign_name,campaign_id,date_start,spend,impressions,clicks,actions,action_values", level: "campaign", time_increment: "1", time_range: JSON.stringify({ since: params.startDate, until: params.endDate }), limit: "500", appsecret_proof: proof })}`;
+  let next: string | null = `https://graph.facebook.com/${graphVersion}/act_${id}/insights?${new URLSearchParams({ fields: "campaign_name,campaign_id,account_currency,date_start,spend,impressions,clicks,actions,action_values", level: "campaign", time_increment: "1", time_range: JSON.stringify({ since: params.startDate, until: params.endDate }), limit: "500", appsecret_proof: proof })}`;
   const rows: Record<string, any>[] = [];
   while (next && rows.length < 10_000) {
     const response: Response = await fetch(next, { headers: { Authorization: `Bearer ${credentials.accessToken}` }, signal: AbortSignal.timeout(15_000) });

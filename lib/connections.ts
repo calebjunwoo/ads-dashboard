@@ -4,6 +4,8 @@ import { pool } from "@/lib/db";
 import { createOAuthState as makeOAuthState, decryptSecret, encryptSecret, verifyOAuthState, type Provider } from "@/lib/ads-core.mjs";
 
 export type GoogleCredentials = { refreshToken: string };
+export type ShopifyCredentials = { shop: string; accessToken: string };
+export type ConnectionKind = Provider | "ga4" | "shopify";
 export type MetaCredentials = { accessToken: string; expiresAt: number };
 
 export async function currentUser() {
@@ -17,7 +19,7 @@ export async function currentUser() {
   return session?.user ?? null;
 }
 
-export async function getConnection<T>(userId: string, provider: Provider) {
+export async function getConnection<T>(userId: string, provider: ConnectionKind) {
   const result = await pool.query<{ token_ciphertext: string; token_expires_at: Date | null }>(
     "SELECT token_ciphertext, token_expires_at FROM ad_connections WHERE user_id = $1 AND provider = $2",
     [userId, provider],
@@ -27,7 +29,7 @@ export async function getConnection<T>(userId: string, provider: Provider) {
   return { credentials: decryptSecret<T>(row.token_ciphertext), expiresAt: row.token_expires_at };
 }
 
-export async function storeConnection(userId: string, provider: Provider, credentials: GoogleCredentials | MetaCredentials, expiresAt?: Date) {
+export async function storeConnection(userId: string, provider: ConnectionKind, credentials: GoogleCredentials | MetaCredentials | ShopifyCredentials, expiresAt?: Date) {
   const encrypted = encryptSecret(credentials);
   await pool.query(
     `INSERT INTO ad_connections (user_id, provider, token_ciphertext, token_expires_at, connected_at, updated_at)
@@ -38,7 +40,7 @@ export async function storeConnection(userId: string, provider: Provider, creden
   );
 }
 
-export async function callbackUser(provider: Provider, returnedState: string | null) {
+export async function callbackUser(provider: Provider | "ga4", returnedState: string | null) {
   const cookieStore = await cookies();
   const cookieState = cookieStore.get(`ads_oauth_${provider}`)?.value;
   cookieStore.set({ name: `ads_oauth_${provider}`, value: "", httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/api/connect", maxAge: 0 });
@@ -54,7 +56,7 @@ function safeEqual(a: string, b: string) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export function createOAuthState(provider: Provider, userId: string) {
+export function createOAuthState(provider: Provider | "ga4", userId: string) {
   const secret = process.env.BETTER_AUTH_SECRET;
   if (!secret) throw new Error("BETTER_AUTH_SECRET is missing");
   return makeOAuthState(provider, userId, secret);

@@ -11,3 +11,4 @@ export function compare<T extends Record<string, number | null>>(current: T, pre
 export function dailySeries(rows: MetricRow[], startDate: string, endDate: string): Day[];
 export function campaignTable(current: MetricRow[], previous: MetricRow[], startDate: string, endDate: string): CampaignRow[];
 export function demoRows(endDate: string, days?: number): MetricRow[];
+export function demoStoreRows(endDate: string, days?: number): Array<{ date: string; kind: "ga4" | "shopify"; sourceId: string; orders: number; revenue: number; sessions: number; currency: string }>;

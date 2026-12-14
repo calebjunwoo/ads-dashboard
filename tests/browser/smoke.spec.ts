@@ -21,6 +21,9 @@ test('demo overview shows sample data and filters campaigns', async ({ page }) =
   await page.goto('/demo?days=30');
   await expect(page.getByText('Sample data.')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Key figures' }).getByText('ROAS')).toBeVisible();
+  const store = page.getByRole('region', { name: 'What the store recorded' });
+  await expect(store.getByText('MER', { exact: true })).toBeVisible();
+  await expect(store.getByText(/report .* the revenue the store actually took/)).toBeVisible();
   const rows = page.locator('tbody tr');
   await expect(rows).toHaveCount(8);
   await page.getByRole('button', { name: 'Meta Ads' }).click();

@@ -26,6 +26,19 @@ To look around without any account, run `npm run dev` and open `/demo`. It shows
 
 After signing in: choose the workspace currency and time zone (every ISO 4217 currency and IANA time zone is available), connect Google Ads and Meta, and add the ad accounts to sync. A daily job (`/api/sync`, scheduled in `vercel.json`) pulls 30 days on the first run and then re-pulls the last 7 days each time, because platforms keep revising conversions. The overview reads from Postgres, not from the ad APIs.
 
+### Store and analytics
+
+Platforms report the revenue they attribute to their own ads, and Google and Meta often both claim the same sale. Connecting the store puts the revenue it actually took next to theirs:
+
+- **Shopify**: create a custom app in the store's admin with the `read_orders` scope only, then paste the store domain and the Admin API token under Connections. Daily orders and revenue after refunds are grouped on the workspace calendar; test and cancelled orders are left out.
+- **GA4**: connect Google Analytics (read-only `analytics.readonly` scope; enable the Analytics Admin and Data APIs in the same Google Cloud project and register `/api/connect/ga4/callback`), then choose a property. GA4 supplies sessions, and revenue when there is no Shopify store.
+
+The overview then shows store revenue, orders, MER (store revenue ÷ ad spend), ad cost per order, and how many times the store's revenue the platforms claim.
+
+### Currencies
+
+Each workspace reports in one currency. Accounts and stores in other currencies are converted with the European Central Bank's daily reference rates (fetched through Frankfurter during the sync; weekends use the last earlier rate). For a currency the ECB does not cover, or to match a finance team's rate, set a manual rate under Connections; it applies from its date until a newer one. An account with no usable rate is left out of the totals and named on the page rather than counted at the wrong value.
+
 ## Design choices
 
 - Each user signs in to their own workspace (Better Auth, email and password).
@@ -39,8 +52,8 @@ Next.js (App Router) with TypeScript, Tailwind CSS and PostgreSQL. Route handler
 
 ## Verification
 
-- 30 Node tests cover token encryption and tamper detection, Google and Meta normalization, OAuth state, the sync window and error redaction, currency and time zone validation, period comparison, the campaign table and the sample data. Three more run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one): migrations apply once, re-pulled days replace rather than add, and the last successful sync is tracked per account.
-- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, campaign filter, search and date range.
+- 48 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table and the sample data. Five of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
+- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, the store comparison, campaign filter, search and date range.
 - CI runs on every push and pull request: unit tests, production build, type check, the smoke test, `npm audit`, a small Semgrep rule set and a gitleaks scan of the full Git history.
 
 ```bash
@@ -51,7 +64,7 @@ npm run build
 
 ## Scope
 
-The public version's live Google and Meta API calls, real OAuth sign-in and cross-user isolation against a real database have not been verified here; the report logic is tested against mocked responses. A Google developer token needs Google's approval before it works against accounts you don't manage.
+The public version's live Google Ads, Meta, GA4, Shopify and exchange-rate calls, real OAuth sign-in and cross-user isolation against a real database have not been verified here; parsing and calculations are tested against fixtures shaped like the documented responses. A Google developer token needs Google's approval before it works against accounts you don't manage.
 
 ## License
 

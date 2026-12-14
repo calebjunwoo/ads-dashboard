@@ -10,8 +10,7 @@ async function handle(request: NextRequest) {
     return NextResponse.json({ error: "Not allowed" }, { status: 401 });
   }
   try {
-    const runs = await syncAll();
-    return NextResponse.json({ runs });
+    return NextResponse.json(await syncAll());
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Sync failed" }, { status: 400 });
   }

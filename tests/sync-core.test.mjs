@@ -88,3 +88,23 @@ describe("runSync", () => {
     assert.doesNotMatch(store.runs[0].error, /abc123/);
   });
 });
+
+describe("runSourceSync", () => {
+  it("syncs GA4 and Shopify sources with the same window rules and isolates failures", async () => {
+    const { runSourceSync } = await import("../lib/sync-core.mjs");
+    const saved = []; const runs = [];
+    const result = await runSourceSync({
+      sources: [{ userId: "u1", kind: "shopify", sourceId: "s.myshopify.com" }, { userId: "u1", kind: "ga4", sourceId: "123" }],
+      today: "2026-12-14",
+      fetchDays: async (source, range) => { if (source.kind === "ga4") throw new Error("Bearer zzz bad"); assert.equal(range.startDate, "2026-12-06"); return [{ date: "2026-12-14", orders: 1, revenue: 9, sessions: 0, currency: "AUD" }]; },
+      store: {
+        lastSuccessDate: async s => (s.kind === "shopify" ? "2026-12-13" : null),
+        saveDays: async (source, days) => { saved.push([source.kind, days.length]); },
+        recordRun: async run => { runs.push(run); },
+      },
+    });
+    assert.deepEqual(saved, [["shopify", 1]]);
+    assert.deepEqual(result.map(r => [r.provider, r.status]), [["shopify", "ok"], ["ga4", "error"]]);
+    assert.doesNotMatch(runs[1].error, /zzz/);
+  });
+});

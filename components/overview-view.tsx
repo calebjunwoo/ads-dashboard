@@ -44,16 +44,18 @@ function Sparkline({ values }: { values: number[] }) {
   return <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true"><polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>;
 }
 
-function TrendChart({ series, f }: { series: Day[]; f: ReturnType<typeof formatters> }) {
+function TrendChart({ series, f }: { series: Array<Day & { storeRevenue: number | null }>; f: ReturnType<typeof formatters> }) {
   const [hover, setHover] = useState<number | null>(null);
   const W = 960, H = 260, L = 52, R = 52, T = 14, B = 28;
   const iw = W - L - R, ih = H - T - B;
   const nice = (v: number) => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 2.5, 5, 10].map(m => m * p).find(m => m >= v) ?? 10 * p; };
   const maxSpend = nice(Math.max(...series.map(d => d.total.spend), 1) * 1.05);
-  const maxRev = nice(Math.max(...series.map(d => d.total.revenue), 1) * 1.05);
+  const hasStore = series.some(d => d.storeRevenue != null);
+  const maxRev = nice(Math.max(...series.map(d => Math.max(d.total.revenue, d.storeRevenue ?? 0)), 1) * 1.05);
   const bw = iw / series.length;
   const y = (v: number, max: number) => T + ih - (v / max) * ih;
   const line = series.map((d, i) => `${(L + bw * i + bw / 2).toFixed(1)},${y(d.total.revenue, maxRev).toFixed(1)}`).join(" ");
+  const storeLine = series.map((d, i) => `${(L + bw * i + bw / 2).toFixed(1)},${y(d.storeRevenue ?? 0, maxRev).toFixed(1)}`).join(" ");
   const ticks = [0, 0.5, 1].map(t => t * maxSpend);
   const labelEvery = Math.ceil(series.length / 8);
   const active = hover == null ? null : series[hover];
@@ -72,9 +74,10 @@ function TrendChart({ series, f }: { series: Day[]; f: ReturnType<typeof formatt
         </g>;
       })}
       <polyline points={line} className="revenue-line" />
+      {hasStore && <polyline points={storeLine} className="store-line" />}
     </svg></div>
-    <div className="chart-legend"><span><i className="swatch google" />Google Ads spend</span><span><i className="swatch meta" />Meta Ads spend</span><span><i className="swatch line" />Platform-reported revenue (right axis)</span></div>
-    {active && <div className="chart-tip" role="status"><strong>{dateLabel(active.date, { weekday: "short", day: "numeric", month: "short" })}</strong> Spend {f.money(active.total.spend)} (Google {f.money(active.google.spend)}, Meta {f.money(active.meta.spend)}) · Revenue {f.money(active.total.revenue)} · ROAS {f.x(active.total.spend ? active.total.revenue / active.total.spend : null)}</div>}
+    <div className="chart-legend"><span><i className="swatch google" />Google Ads spend</span><span><i className="swatch meta" />Meta Ads spend</span><span><i className="swatch line" />Platform-reported revenue (right axis)</span>{hasStore && <span><i className="swatch store" />Store revenue (right axis)</span>}</div>
+    {active && <div className="chart-tip" role="status"><strong>{dateLabel(active.date, { weekday: "short", day: "numeric", month: "short" })}</strong> Spend {f.money(active.total.spend)} (Google {f.money(active.google.spend)}, Meta {f.money(active.meta.spend)}) · Platform revenue {f.money(active.total.revenue)}{active.storeRevenue != null && <> · Store revenue {f.money(active.storeRevenue)}</>} · ROAS {f.x(active.total.spend ? active.total.revenue / active.total.spend : null)}</div>}
   </div>;
 }
 
@@ -147,6 +150,18 @@ export default function OverviewView({ data, basePath }: { data: Ready; basePath
         <Kpi label="CPA" value={f.money2(t.cpa)} change={data.change.cpa} lowerIsBetter foot="spend ÷ conversions" />
         <Kpi label="CTR" value={f.pct(t.ctr)} change={data.change.ctr} foot="clicks ÷ impressions" />
       </section>
+      {data.missingRates.length > 0 && <div className="notice" role="alert">Left out of the totals: {data.missingRates.map(m => `${m.provider === "google" ? "Google Ads" : "Meta Ads"} ${m.accountId} (${m.currency})`).join(", ")}. There is no {data.settings.currency} exchange rate for these accounts yet. Run a sync, or set a manual rate in Connections.</div>}
+      {data.store ? <section className="store-strip card" aria-labelledby="store-title">
+        <div className="store-intro"><h2 id="store-title">What the store recorded</h2><p className="muted">From {data.store.source}. Orders after refunds, in {data.settings.currency}.</p></div>
+        <dl className="store-stats">
+          <div><dt>Store revenue</dt><dd>{f.money(data.store.storeRevenue)}<Delta value={data.store.change.storeRevenue} /></dd></div>
+          <div><dt>Orders</dt><dd>{f.num(data.store.orders)}<Delta value={data.store.change.orders} /></dd></div>
+          <div><dt>MER</dt><dd>{f.x(data.store.mer)}<Delta value={data.store.change.mer} /></dd><small>store revenue ÷ ad spend</small></div>
+          <div><dt>Ad cost per order</dt><dd>{f.money2(data.store.costPerOrder)}<Delta value={data.store.change.costPerOrder} lowerIsBetter /></dd></div>
+          <div className="claim"><dt>Platforms claim</dt><dd>{f.x(data.store.claimRatio)}<Delta value={data.store.change.claimRatio} lowerIsBetter /></dd><small>of store revenue</small></div>
+        </dl>
+        {data.store.claimRatio != null && data.store.claimRatio > 1.2 && <p className="claim-note">Google and Meta together report {f.x(data.store.claimRatio)} the revenue the store actually took. Both platforms count the same sale when a buyer saw ads on each, and view-through conversions add more. Judge total efficiency on MER, and use platform ROAS to compare campaigns within one platform.</p>}
+      </section> : !data.demo && <div className="card connect-hint"><strong>Add your store to see real revenue next to these numbers.</strong> <span className="muted">Connect Shopify or GA4 under Connections.</span></div>}
       <section className="card chart-card" aria-labelledby="trend-title"><h2 id="trend-title">Daily spend and revenue</h2><TrendChart series={data.series} f={f} /></section>
       <section className="split channels" aria-label="By platform">{data.channels.map(c => <article key={c.provider} className="card channel-card">
         <div className="channel-top"><span className={`chip ${c.provider}`}>{c.provider === "google" ? "G" : "M"}</span><strong>{NAMES[c.provider]}</strong><span className="muted share">{Math.round(share(c.provider) * 100)}% of spend</span></div>
@@ -159,7 +174,7 @@ export default function OverviewView({ data, basePath }: { data: Ready; basePath
         </dl>
       </article>)}</section>
       <CampaignTable rows={data.campaigns} f={f} />
-      <p className="footer-note">Revenue and conversions are as each platform reports them. Meta counts purchases (leads when a campaign has no purchases); Google counts the account&apos;s primary conversions. The two platforms can both claim the same sale, so their totals can exceed real orders. Store revenue will sit next to these numbers once a store is connected.</p>
+      <p className="footer-note">Revenue and conversions are as each platform reports them. Meta counts purchases (leads when a campaign has no purchases); Google counts the account&apos;s primary conversions. The two platforms can both claim the same sale, so their totals can exceed real orders. MER uses the store's own revenue, so it does not double count.</p>
     </>}
   </>;
 }

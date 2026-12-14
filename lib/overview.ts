@@ -1,5 +1,7 @@
 import { pool } from "@/lib/db";
-import { campaignTable, compare, dailySeries, demoRows, previousPeriod, summarize } from "@/lib/overview-core.mjs";
+import { ratesBetween } from "@/lib/metrics-store.mjs";
+import { campaignTable, compare, dailySeries, demoRows, demoStoreRows, previousPeriod, summarize } from "@/lib/overview-core.mjs";
+import { blend, combineStoreDays, convertMetricRows, makeConverter, type CombinedDay } from "@/lib/store-core.mjs";
 import type { MetricRow } from "@/lib/sync-core.mjs";
 import { todayIn } from "@/lib/sync-core.mjs";
 import { instanceSettings } from "@/lib/sync";
@@ -37,6 +39,21 @@ async function rowsBetween(startDate: string, endDate: string): Promise<MetricRo
   return rows;
 }
 
+type StoreRow = Parameters<typeof combineStoreDays>[0][number];
+
+async function storeRowsBetween(startDate: string, endDate: string): Promise<StoreRow[]> {
+  const { rows } = await pool.query(
+    `SELECT to_char(s.date, 'YYYY-MM-DD') AS date, s.kind, s.source_id AS "sourceId", s.orders::float8 AS orders,
+            s.revenue::float8 AS revenue, s.sessions::float8 AS sessions, s.currency
+     FROM store_daily s JOIN data_sources d ON d.kind = s.kind AND d.source_id = s.source_id AND d.enabled
+     WHERE s.date BETWEEN $1 AND $2`,
+    [startDate, endDate],
+  );
+  return rows;
+}
+
+const sumStore = (days: CombinedDay[]) => days.reduce((t, d) => ({ revenue: t.revenue + d.revenue, orders: t.orders + d.orders, sessions: t.sessions + d.sessions }), { revenue: 0, orders: 0, sessions: 0 });
+
 export async function loadOverview(params: { days?: string; start?: string; end?: string }, options: { demo?: boolean } = {}) {
   const settings = options.demo ? { currency: "AUD", timeZone: "Australia/Melbourne" } : await instanceSettings();
   if (!settings) return { needsSetup: true as const };
@@ -45,18 +62,46 @@ export async function loadOverview(params: { days?: string; start?: string; end?
   const prev = previousPeriod(range.startDate, range.endDate);
   let current: MetricRow[];
   let previous: MetricRow[];
+  let storeCurrent: StoreRow[];
+  let storePrevious: StoreRow[];
   let lastSync: string | null = null;
+  let missingRates: Array<{ provider: string; accountId: string; currency: string }> = [];
+  let storeMissingRates = 0;
   if (options.demo) {
     const all = demoRows(shift(today, -1), 180);
-    current = all.filter(r => r.date >= range.startDate && r.date <= range.endDate);
-    previous = all.filter(r => r.date >= prev.startDate && r.date <= prev.endDate);
+    const store = demoStoreRows(shift(today, -1), 180);
+    const inRange = <T extends { date: string }>(rows: T[], r: { startDate: string; endDate: string }) => rows.filter(x => x.date >= r.startDate && x.date <= r.endDate);
+    current = inRange(all, range); previous = inRange(all, prev);
+    storeCurrent = inRange(store, range); storePrevious = inRange(store, prev);
   } else {
-    [current, previous] = await Promise.all([rowsBetween(range.startDate, range.endDate), rowsBetween(prev.startDate, prev.endDate)]);
-    const { rows } = await pool.query<{ t: string | null }>("SELECT max(finished_at)::text AS t FROM sync_runs WHERE status = 'ok'");
-    lastSync = rows[0]?.t ?? null;
+    const [cur, pre, sc, sp, rates, accounts, sync] = await Promise.all([
+      rowsBetween(range.startDate, range.endDate), rowsBetween(prev.startDate, prev.endDate),
+      storeRowsBetween(range.startDate, range.endDate), storeRowsBetween(prev.startDate, prev.endDate),
+      ratesBetween(pool, prev.startDate, range.endDate),
+      pool.query<{ provider: string; account_id: string; currency: string | null }>("SELECT provider, account_id, currency FROM ad_accounts"),
+      pool.query<{ t: string | null }>("SELECT max(finished_at)::text AS t FROM sync_runs WHERE status = 'ok'"),
+    ]);
+    const convert = makeConverter(rates);
+    const currencies = Object.fromEntries(accounts.rows.map(a => [`${a.provider}:${a.account_id}`, a.currency]));
+    const c1 = convertMetricRows(cur, currencies, settings.currency, convert);
+    const c2 = convertMetricRows(pre, currencies, settings.currency, convert);
+    current = c1.rows; previous = c2.rows;
+    missingRates = [...new Map([...c1.missing, ...c2.missing].map(m => [`${m.provider}:${m.accountId}`, m])).values()];
+    storeCurrent = sc; storePrevious = sp;
+    lastSync = sync.rows[0]?.t ?? null;
+    const sCur = combineStoreDays(sc, settings.currency, convert);
+    storeMissingRates = sCur.missingRates;
   }
+  const convertStore = options.demo ? makeConverter([]) : makeConverter(await ratesBetween(pool, prev.startDate, range.endDate));
+  const storeNow = combineStoreDays(storeCurrent, settings.currency, convertStore).days;
+  const storeBefore = combineStoreDays(storePrevious, settings.currency, convertStore).days;
   const totals = summarize(current);
+  const prevTotals = summarize(previous);
   const byProvider = (p: string, rows: MetricRow[]) => summarize(rows.filter(r => r.provider === p));
+  const storeTotals = sumStore(storeNow);
+  const storeBlend = blend(totals, storeTotals);
+  const storeBlendPrev = blend(prevTotals, sumStore(storeBefore));
+  const storeByDate = new Map(storeNow.map(d => [d.date, d]));
   return {
     needsSetup: false as const,
     demo: Boolean(options.demo),
@@ -64,10 +109,19 @@ export async function loadOverview(params: { days?: string; start?: string; end?
     range,
     previousRange: prev,
     totals,
-    change: compare(totals, summarize(previous)),
+    change: compare(totals, prevTotals),
     channels: (["google", "meta"] as const).map(p => ({ provider: p, ...byProvider(p, current), change: compare(byProvider(p, current), byProvider(p, previous)) })),
-    series: dailySeries(current, range.startDate, range.endDate),
+    series: dailySeries(current, range.startDate, range.endDate).map(d => ({ ...d, storeRevenue: storeByDate.get(d.date)?.revenue ?? null })),
     campaigns: campaignTable(current, previous, range.startDate, range.endDate),
+    store: storeNow.length ? {
+      ...storeBlend,
+      sessions: storeTotals.sessions,
+      source: storeNow.some(d => d.source === "shopify") ? "Shopify" : "GA4",
+      change: compare({ storeRevenue: storeBlend.storeRevenue, orders: storeBlend.orders, mer: storeBlend.mer, claimRatio: storeBlend.claimRatio, costPerOrder: storeBlend.costPerOrder },
+        { storeRevenue: storeBlendPrev.storeRevenue, orders: storeBlendPrev.orders, mer: storeBlendPrev.mer, claimRatio: storeBlendPrev.claimRatio, costPerOrder: storeBlendPrev.costPerOrder }),
+    } : null,
+    missingRates,
+    storeMissingRates,
     lastSync,
     hasData: current.length > 0,
   };

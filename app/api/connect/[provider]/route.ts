@@ -11,23 +11,24 @@ function appUrl(request: NextRequest) {
 
 export async function GET(request: NextRequest, context: { params: Promise<{ provider: string }> }) {
   const { provider: rawProvider } = await context.params;
-  if (rawProvider !== "google" && rawProvider !== "meta") return NextResponse.json({ error: "Unknown ad provider" }, { status: 404 });
-  const provider = rawProvider as Provider;
+  if (rawProvider !== "google" && rawProvider !== "meta" && rawProvider !== "ga4") return NextResponse.json({ error: "Unknown provider" }, { status: 404 });
+  const provider = rawProvider as Provider | "ga4";
+  const viaGoogle = provider !== "meta";
   const user = await currentUser();
   if (!user) return NextResponse.redirect(new URL("/", request.url));
-  const clientId = provider === "google" ? process.env.GOOGLE_CLIENT_ID : process.env.META_APP_ID;
+  const clientId = viaGoogle ? process.env.GOOGLE_CLIENT_ID : process.env.META_APP_ID;
   if (!clientId) return NextResponse.json({ error: `${provider} OAuth credentials are not configured` }, { status: 503 });
 
   const state = createOAuthState(provider, user.id);
   const redirectUri = `${appUrl(request)}/api/connect/${provider}/callback`;
-  const authorizeUrl = provider === "google" ? new URL("https://accounts.google.com/o/oauth2/v2/auth") : new URL("https://www.facebook.com/dialog/oauth");
+  const authorizeUrl = viaGoogle ? new URL("https://accounts.google.com/o/oauth2/v2/auth") : new URL("https://www.facebook.com/dialog/oauth");
   authorizeUrl.search = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: provider === "google" ? "https://www.googleapis.com/auth/adwords" : "ads_read",
+    scope: provider === "google" ? "https://www.googleapis.com/auth/adwords" : provider === "ga4" ? "https://www.googleapis.com/auth/analytics.readonly" : "ads_read",
     state,
-    ...(provider === "google" ? { access_type: "offline", prompt: "consent" } : { auth_type: "rerequest" }),
+    ...(viaGoogle ? { access_type: "offline", prompt: "consent" } : { auth_type: "rerequest" }),
   }).toString();
 
   const response = NextResponse.redirect(authorizeUrl);

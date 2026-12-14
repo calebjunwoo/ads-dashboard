@@ -13,3 +13,11 @@ export function runSync(options: {
   store: { lastSuccessDate(a: SyncAccount): Promise<string | null>; saveMetrics(rows: MetricRow[]): Promise<void>; recordRun(run: SyncRun): Promise<void> };
   today: string;
 }): Promise<SyncRun[]>;
+export type Source = { userId: string; kind: "ga4" | "shopify"; sourceId: string };
+export type SourceDay = { date: string; orders: number; revenue: number; sessions?: number; currency: string | null };
+export function runSourceSync(options: {
+  sources: Source[];
+  fetchDays: (source: Source, range: DateRange) => Promise<SourceDay[]>;
+  store: { lastSuccessDate(s: Source): Promise<string | null>; saveDays(s: Source, days: SourceDay[]): Promise<void>; recordRun(run: Omit<SyncRun, "provider"> & { provider: string }): Promise<void> };
+  today: string;
+}): Promise<Array<Omit<SyncRun, "provider"> & { provider: string }>>;

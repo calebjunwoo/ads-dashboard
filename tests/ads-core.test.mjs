@@ -64,3 +64,10 @@ describe("campaign ids", () => {
     assert.equal(m[0].campaignId, "88");
   });
 });
+
+describe("account currency", () => {
+  it("is carried from Google customer and Meta insights rows", () => {
+    assert.equal(normalizeGoogle([{ segments: { date: "2026-12-01" }, customer: { currencyCode: "USD" }, campaign: { id: "1" }, metrics: {} }])[0].currency, "USD");
+    assert.equal(normalizeMeta([{ date_start: "2026-12-01", account_currency: "KRW" }])[0].currency, "KRW");
+  });
+});
