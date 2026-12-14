@@ -1,0 +1,13 @@
+import type { MetricRow } from "./sync-core.mjs";
+export type Totals = { spend: number; revenue: number; conversions: number; clicks: number; impressions: number };
+export type Summary = Totals & { roas: number | null; cpa: number | null; ctr: number | null; cpc: number | null; cvr: number | null };
+export type Change = { [K in keyof Summary]: number | null };
+export type Day = { date: string; google: Totals; meta: Totals; total: Totals };
+export type CampaignRow = Summary & { provider: "google" | "meta"; accountId: string; campaignId: string; campaignName: string; change: Change; spendByDay: number[] };
+export function daysBetween(startDate: string, endDate: string): number;
+export function previousPeriod(startDate: string, endDate: string): { startDate: string; endDate: string };
+export function summarize(rows: Array<Partial<MetricRow>>): Summary;
+export function compare<T extends Record<string, number | null>>(current: T, previous: Partial<T> | null): { [K in keyof T]: number | null };
+export function dailySeries(rows: MetricRow[], startDate: string, endDate: string): Day[];
+export function campaignTable(current: MetricRow[], previous: MetricRow[], startDate: string, endDate: string): CampaignRow[];
+export function demoRows(endDate: string, days?: number): MetricRow[];

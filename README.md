@@ -16,11 +16,15 @@ Requirements: Node 20+ and PostgreSQL. Copy `.env.example` to `.env` and fill it
 
 ```bash
 npm install
-npm run db:migrate
+npm run db:migrate   # applies numbered migrations in db/migrations; safe to re-run
 npm run dev
 ```
 
-`.env.example` documents every variable. Google needs a developer token and an OAuth client; Meta needs an app with `ads_read`. To run it without real accounts, set `MOCK_ADS=1` and `MOCK_SESSION=1`. A live deployment also needs `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` set to the public origin, and the OAuth redirect URIs registered for that origin.
+`.env.example` documents every variable. Google needs a developer token and an OAuth client; Meta needs an app with `ads_read`. A live deployment also needs `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` set to the public origin, the OAuth redirect URIs registered for that origin, and `CRON_SECRET` for the daily sync.
+
+To look around without any account, run `npm run dev` and open `/demo`. It shows the overview on generated sample data and needs no database.
+
+After signing in: choose the workspace currency and time zone (every ISO 4217 currency and IANA time zone is available), connect Google Ads and Meta, and add the ad accounts to sync. A daily job (`/api/sync`, scheduled in `vercel.json`) pulls 30 days on the first run and then re-pulls the last 7 days each time, because platforms keep revising conversions. The overview reads from Postgres, not from the ad APIs.
 
 ## Design choices
 
@@ -35,8 +39,8 @@ Next.js (App Router) with TypeScript, Tailwind CSS and PostgreSQL. Route handler
 
 ## Verification
 
-- 12 Node tests cover token encryption and tamper detection, Google and Meta response normalization, date-range validation, OAuth state (owner, provider, expiry) and Google result pagination.
-- A Playwright smoke test checks that the sign-in page renders and that `/dashboard` redirects anonymous visitors.
+- 30 Node tests cover token encryption and tamper detection, Google and Meta normalization, OAuth state, the sync window and error redaction, currency and time zone validation, period comparison, the campaign table and the sample data. Three more run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one): migrations apply once, re-pulled days replace rather than add, and the last successful sync is tracked per account.
+- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, campaign filter, search and date range.
 - CI runs on every push and pull request: unit tests, production build, type check, the smoke test, `npm audit`, a small Semgrep rule set and a gitleaks scan of the full Git history.
 
 ```bash

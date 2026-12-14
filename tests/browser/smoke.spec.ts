@@ -14,3 +14,25 @@ test('dashboard redirects anonymous visitors to sign-in', async ({ page }) => {
   await page.goto('/dashboard');
   await expect(page).toHaveURL(/\/$/);
 });
+
+test('demo overview shows sample data and filters campaigns', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/demo?days=30');
+  await expect(page.getByText('Sample data.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Key figures' }).getByText('ROAS')).toBeVisible();
+  const rows = page.locator('tbody tr');
+  await expect(rows).toHaveCount(8);
+  await page.getByRole('button', { name: 'Meta Ads' }).click();
+  await expect(rows).toHaveCount(4);
+  await page.getByLabel('Search campaigns').fill('retarget');
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('link', { name: '7d' }).click();
+  await expect(page).toHaveURL(/days=7/);
+  expect(errors).toEqual([]);
+});
+
+test('overview redirects anonymous visitors to sign-in', async ({ page }) => {
+  await page.goto('/overview');
+  await expect(page).toHaveURL(/\/$/);
+});

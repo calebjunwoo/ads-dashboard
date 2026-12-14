@@ -13,7 +13,7 @@ const x = (value: number | null) => value == null ? "—" : `${value.toFixed(2)}
 const percent = (value: number | null) => value == null ? "—" : `${(value * 100).toFixed(2)}%`;
 const localDate = (value: Date) => new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
-export default function DashboardClient({ name, email }: { name: string; email: string }) {
+export default function DashboardClient({ name, email, setup }: { name: string; email: string; setup?: React.ReactNode }) {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [provider, setProvider] = useState<Provider>("google");
   const [accountId, setAccountId] = useState("");
@@ -59,7 +59,8 @@ export default function DashboardClient({ name, email }: { name: string; email: 
   async function signOut() { await authClient.signOut(); window.location.assign("/"); }
 
   return <main className="container">
-    <header className="topbar"><a className="brand" href="/dashboard"><span className="brand-mark">A</span> Ads dashboard</a><div style={{display:"flex",alignItems:"center",gap:12}}><span className="muted" style={{fontSize:12}}>{name || email}</span><button className="button" onClick={signOut}>Sign out</button></div></header>
+    <header className="topbar"><a className="brand" href="/overview"><span className="brand-mark">A</span> Ads dashboard</a><div style={{display:"flex",alignItems:"center",gap:12}}><nav className="main-nav" aria-label="Main"><a href="/overview">Overview</a><a href="/dashboard" aria-current="page">Connections</a></nav><span className="muted" style={{fontSize:12}}>{name || email}</span><button className="button" onClick={signOut}>Sign out</button></div></header>
+    {setup}
     <div className="dashboard-head"><div><div className="welcome">My Workspace · {email}</div><div className="eyebrow">Advertising Performance Dashboard</div><h1 className="page-title">Connect your ad accounts.</h1><p className="lede">Connect the accounts you manage after signing in to view read-only campaign reports.</p></div><a className="csv-link" href="/csv.html">Open CSV report ↗</a></div>
     {notice && <div className="notice" role="status">{notice}</div>}
     <section className="split">
