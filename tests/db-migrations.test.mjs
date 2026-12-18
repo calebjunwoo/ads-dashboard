@@ -1,7 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { runMigrations } from "../lib/migrate.mjs";
+import { setupDatabase } from "../lib/db-setup.mjs";
+import { addUser } from "./db-helpers.mjs";
 import { lastSuccessDate, recordRun, saveMetrics } from "../lib/metrics-store.mjs";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -11,16 +12,16 @@ describe("database", { skip: !url && "TEST_DATABASE_URL not set" }, () => {
   before(async () => {
     pool = new pg.Pool({ connectionString: url, max: 2 });
     await pool.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
-    await pool.query(`CREATE TABLE "user" (id text PRIMARY KEY)`); // created by Better Auth in real installs
-    await pool.query(`INSERT INTO "user" (id) VALUES ('u1')`);
   });
   after(async () => { await pool?.end(); });
 
-  it("applies migrations once and is safe to run again", async () => {
-    const first = await runMigrations(pool);
-    const second = await runMigrations(pool);
-    assert.ok(first.length >= 2);
-    assert.deepEqual(second, []);
+  it("sets up an empty database (sign-in tables, then migrations) and is safe to run again", async () => {
+    const first = await setupDatabase(pool);
+    assert.deepEqual(first.authTables.sort(), ["account", "rateLimit", "session", "user", "verification"]);
+    assert.ok(first.applied.length >= 7);
+    const second = await setupDatabase(pool);
+    assert.deepEqual(second, { authTables: [], applied: [] });
+    await addUser(pool, "u1");
     const { rows } = await pool.query("SELECT to_regclass('daily_campaign_metrics') AS t, to_regclass('instance_settings') AS s");
     assert.ok(rows[0].t && rows[0].s);
   });
@@ -46,7 +47,7 @@ describe("database", { skip: !url && "TEST_DATABASE_URL not set" }, () => {
 
 describe("store and exchange-rate tables", { skip: !url && "TEST_DATABASE_URL not set" }, () => {
   let pool;
-  before(async () => { pool = new pg.Pool({ connectionString: url, max: 2 }); await runMigrations(pool); });
+  before(async () => { pool = new pg.Pool({ connectionString: url, max: 2 }); await setupDatabase(pool); });
   after(async () => { await pool?.end(); });
 
   it("upserts store days and reads rates back in the shape the converter expects", async () => {

@@ -18,10 +18,11 @@ describe("membership", { skip: !url && "TEST_DATABASE_URL not set" }, () => {
   let pool;
   before(async () => {
     pool = new pg.Pool({ connectionString: url, max: 3 });
-    const { runMigrations } = await import("../lib/migrate.mjs");
-    await runMigrations(pool);
+    const { setupDatabase } = await import("../lib/db-setup.mjs");
+    const { addUser } = await import("./db-helpers.mjs");
+    await setupDatabase(pool);
     await pool.query("DELETE FROM workspace_invites; DELETE FROM workspace_members;");
-    for (const id of ["owner1", "late", "invitee", "imposter"]) await pool.query(`INSERT INTO "user" (id) VALUES ($1) ON CONFLICT DO NOTHING`, [id]);
+    for (const id of ["owner1", "late", "invitee", "imposter"]) await addUser(pool, id);
   });
   after(async () => { await pool?.end(); });
 

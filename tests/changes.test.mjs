@@ -24,9 +24,10 @@ describe("change store", { skip: !url && "TEST_DATABASE_URL not set" }, () => {
   let pool;
   before(async () => {
     pool = new pg.Pool({ connectionString: url, max: 2 });
-    const { runMigrations } = await import("../lib/migrate.mjs");
-    await runMigrations(pool);
-    await pool.query(`INSERT INTO "user" (id) VALUES ('u2') ON CONFLICT DO NOTHING`);
+    const { setupDatabase } = await import("../lib/db-setup.mjs");
+    const { addUser } = await import("./db-helpers.mjs");
+    await setupDatabase(pool);
+    for (const id of ["u1", "u2"]) await addUser(pool, id);
   });
   after(async () => { await pool?.end(); });
 
