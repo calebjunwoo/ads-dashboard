@@ -23,14 +23,14 @@ describe("sync window", () => {
     assert.equal(todayIn("Australia/Melbourne", now), "2026-12-15");
     assert.equal(todayIn("America/Los_Angeles", now), "2026-12-14");
   });
-  it("pulls 30 days on the first run", () => {
-    assert.deepEqual(syncWindow({ today: "2026-12-14" }), { startDate: "2026-11-15", endDate: "2026-12-14" });
+  it("pulls 180 days on the first run, enough for the budget planner", () => {
+    assert.deepEqual(syncWindow({ today: "2026-12-14" }), { startDate: "2026-06-18", endDate: "2026-12-14" });
   });
   it("re-pulls the last 7 days before the last successful sync", () => {
     assert.deepEqual(syncWindow({ today: "2026-12-14", lastSuccessDate: "2026-12-13" }), { startDate: "2026-12-06", endDate: "2026-12-14" });
   });
-  it("never asks for more than 90 days after a long gap", () => {
-    assert.deepEqual(syncWindow({ today: "2026-12-14", lastSuccessDate: "2025-01-01" }), { startDate: "2026-09-16", endDate: "2026-12-14" });
+  it("never asks for more than 180 days after a long gap", () => {
+    assert.deepEqual(syncWindow({ today: "2026-12-14", lastSuccessDate: "2025-01-01" }), { startDate: "2026-06-18", endDate: "2026-12-14" });
   });
 });
 
@@ -72,7 +72,7 @@ describe("runSync", () => {
       accounts, store, today: "2026-12-14",
       fetchRows: async (account, range) => { asked.push([account.accountId, range.startDate]); return [{ date: "2026-12-14", campaign: "C", campaignId: "1", platform: "x", spend: 1, impressions: 1, clicks: 1, conversions: 0, revenue: 0 }]; },
     });
-    assert.deepEqual(asked, [["111", "2026-12-06"], ["222", "2026-11-15"]]);
+    assert.deepEqual(asked, [["111", "2026-12-06"], ["222", "2026-06-18"]]);
     assert.equal(store.saved.length, 2);
     assert.deepEqual(result.map(r => r.status), ["ok", "ok"]);
     assert.deepEqual(store.runs.map(r => [r.accountId, r.status, r.rows]), [["111", "ok", 1], ["222", "ok", 1]]);

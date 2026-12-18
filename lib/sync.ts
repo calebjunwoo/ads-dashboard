@@ -67,7 +67,7 @@ async function syncRates(currency: string, today: string) {
     [currency],
   );
   if (!rows.length) return { status: "not needed" };
-  const range = syncWindow({ today, lastSuccessDate: null, initialDays: 120, maxDays: 120 });
+  const range = syncWindow({ today, lastSuccessDate: null, initialDays: 190, maxDays: 190 });
   try {
     const rates = await fetchEcbRates(range.startDate, range.endDate);
     await saveRates(pool, rates);

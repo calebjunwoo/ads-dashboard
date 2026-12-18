@@ -24,7 +24,7 @@ npm run dev
 
 To look around without any account, run `npm run dev` and open `/demo`. It shows the overview on generated sample data and needs no database.
 
-After signing in: choose the workspace currency and time zone (every ISO 4217 currency and IANA time zone is available), connect Google Ads and Meta, and add the ad accounts to sync. A daily job (`/api/sync`, scheduled in `vercel.json`) pulls 30 days on the first run and then re-pulls the last 7 days each time, because platforms keep revising conversions. The overview reads from Postgres, not from the ad APIs.
+After signing in: choose the workspace currency and time zone (every ISO 4217 currency and IANA time zone is available), connect Google Ads and Meta, and add the ad accounts to sync. A daily job (`/api/sync`, scheduled in `vercel.json`) pulls 180 days on the first run and then re-pulls the last 7 days each time, because platforms keep revising conversions. The overview reads from Postgres, not from the ad APIs.
 
 ### Store and analytics
 
@@ -38,6 +38,31 @@ The overview then shows store revenue, orders, MER (store revenue ÷ ad spend), 
 ### Diagnosis
 
 The Diagnosis page compares each campaign's last 7 days with the 28 before and lists what needs a look: ROAS or cost per conversion moving the wrong way, spend with no conversions, falling click-through on Meta, campaigns that look held back by their budget, monthly budget pacing, and a shift in how much revenue the platforms claim against the store. Each finding shows the numbers behind it, a rough size in money and a suggested action. The rules and thresholds are written out in `docs/diagnosis.md`; they point at where to look and do not prove a cause.
+
+### Budget planner
+
+The Planner page suggests next week's daily budget for the largest campaigns that earn revenue (up to six), keeping the total the same and moving each campaign by at most 30%.
+
+- Each campaign gets its own response curve (carry-over plus diminishing returns), fitted on its own daily spend and the revenue its platform attributes to it. Platform revenue is then scaled to what the store actually recorded, and each curve is scaled to the campaign's last two weeks, so a worn-out campaign is judged on how it does now.
+- Campaigns whose spend never varied are kept where they are: the data cannot show what a different budget would do. Lead-generation campaigns without revenue are kept as they are too.
+- The expected change in weekly revenue comes with a 5th to 95th percentile range from refits on resampled residuals. If that range includes a loss, the planner recommends no move and says so.
+- A recommendation can be saved as proposed changes, approved or rejected, marked applied once someone has made it in Google Ads or Ads Manager, and exported as CSV. Each decision records who made it and when. The app never edits an ad account.
+
+It needs at least 56 days of history; the first sync pulls 180.
+
+**How it was checked.** `node scripts/validate-planner.mjs` runs the planner on the sample data at 24 end dates and scores each recommendation against the curves the sample was generated from. The residual scale behind the range (3) was chosen on the first set of dates; the second set was not used to choose anything. Output, unedited:
+
+| | plans | true weekly gain, median | share of the best possible gain, median | plans that lost money | true gain inside the predicted range | predicted ÷ true, median |
+|---|---|---|---|---|---|---|
+| budget moved | 24 | 390 | 97% | 0 | 23 of 24 | 0.8 |
+
+| | plans | true weekly gain, median | share of the best possible gain, median | plans that lost money | true gain inside the predicted range | predicted ÷ true, median |
+|---|---|---|---|---|---|---|
+| budget moved | 24 | 391 | 96% | 0 | 22 of 24 | 0.9 |
+
+An earlier version fitted one model of total store revenue on all campaigns at once, as [budget-optimizer](https://github.com/calebjunwoo/budget-optimizer) does with weekly data. On six months of daily data it could not tell six campaigns apart: 4 of 17 moves lost money and predictions ran five times too high. The per-campaign design above replaced it.
+
+What this check does not cover: the sample's platforms over-credit every campaign by the same share, so calibrating to the store fixes it exactly. Real platforms credit some campaigns (retargeting, brand search) far more generously than others, which this planner cannot see. Before a large move, a geo or holdout test (see [incrementality-lab](https://github.com/calebjunwoo/incrementality-lab)) is the way to check it.
 
 ### Currencies
 
@@ -56,8 +81,8 @@ Next.js (App Router) with TypeScript, Tailwind CSS and PostgreSQL. Route handler
 
 ## Verification
 
-- 60 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table, the sample data, and each diagnosis rule (including that it stays quiet on steady data and finds the problems planted in the sample). Five of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
-- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, the store comparison, campaign filter, search and date range, and the demo diagnosis page.
+- 74 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table, the sample data, each diagnosis rule (including that it stays quiet on steady data and finds the problems planted in the sample), the planner (non-negative least squares, curve recovery, allocation under limits, refusing with too little history, keeping flat campaigns, the no-move rule, store calibration and recent-results scaling) and the change approval order. Six of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
+- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, the store comparison, campaign filter, search and date range, the demo diagnosis and planner pages, and that `/planner` redirects anonymous visitors.
 - CI runs on every push and pull request: unit tests, production build, type check, the smoke test, `npm audit`, a small Semgrep rule set and a gitleaks scan of the full Git history.
 
 ```bash

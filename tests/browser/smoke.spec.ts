@@ -53,3 +53,19 @@ test('demo diagnosis lists findings with evidence and actions', async ({ page })
   await expect(findings.first().getByText('Suggested action.')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('demo planner recommends a split with a range', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/demo/planner');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/A better split for next week|No move recommended this week/);
+  await expect(page.getByText(/5th–95th percentile|the range runs from/)).toBeVisible();
+  await expect(page.locator('tbody tr')).toHaveCount(6);
+  await expect(page.getByText(/no revenue \(lead generation\), kept as is/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('planner redirects anonymous visitors', async ({ page }) => {
+  await page.goto('/planner');
+  await expect(page).toHaveURL(/\/$/);
+});
