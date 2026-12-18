@@ -8,7 +8,7 @@ type SyncedAccount = { provider: "google" | "meta"; account_id: string; name: st
 type Available = { provider: "google" | "meta"; accounts: Array<{ id: string; name: string }>; connected: boolean };
 
 /** Workspace currency and time zone, accounts in the daily sync, and a manual sync. */
-export default function SetupPanel() {
+export default function SetupPanel({ canEditSettings = true }: { canEditSettings?: boolean }) {
   const [settings, setSettings] = useState<Settings>(null);
   const [currencies, setCurrencies] = useState<Option[]>([]);
   const [zones, setZones] = useState<Option[]>([]);
@@ -62,13 +62,14 @@ export default function SetupPanel() {
   return <section className="card setup-card" aria-labelledby="setup-title">
     <h2 id="setup-title">Workspace setup</h2>
     {message && <div className="notice" role="status">{message}</div>}
-    <form className="setup-row" onSubmit={e => { e.preventDefault(); call("/api/settings", { method: "PUT", body: JSON.stringify({ currency, timeZone, monthlyBudget, minSpend }) }, "Settings saved."); }}>
+    {!canEditSettings && <p className="muted small">Currency {settings?.currency}, time zone {settings?.timeZone}. Only the owner can change these.</p>}
+    {canEditSettings && <form className="setup-row" onSubmit={e => { e.preventDefault(); call("/api/settings", { method: "PUT", body: JSON.stringify({ currency, timeZone, monthlyBudget, minSpend }) }, "Settings saved."); }}>
       <label className="field"><span>Reporting currency</span><select value={currency} onChange={e => setCurrency(e.target.value)}>{currencies.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}</select></label>
       <label className="field"><span>Time zone for daily totals</span><select value={timeZone} onChange={e => setTimeZone(e.target.value)}>{zones.map(z => <option key={z.id} value={z.id}>{z.label}</option>)}</select></label>
       <button className="button primary" disabled={busy || !currency || !timeZone}>{settings ? "Update" : "Save"}</button>
       <label className="field"><span>Monthly ad budget (optional)</span><input inputMode="decimal" value={monthlyBudget} onChange={e => setMonthlyBudget(e.target.value)} placeholder="Used for pacing" /></label>
       <label className="field"><span>Smallest weekly spend to judge (optional)</span><input inputMode="decimal" value={minSpend} onChange={e => setMinSpend(e.target.value)} placeholder="Default: 2% of weekly spend" /></label>
-    </form>
+    </form>}
     <p className="muted small">Set these once. Changing them later re-labels history, so pick the currency your client reports in.</p>
     <h3>Accounts in the daily sync</h3>
     {available.every(p => !p.connected) && <p className="muted small">Connect Google Ads or Meta below first.</p>}

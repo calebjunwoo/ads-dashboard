@@ -1,13 +1,15 @@
+import { denied, requireMember } from "@/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { setStatus } from "@/lib/changes-store.mjs";
-import { currentUser } from "@/lib/connections";
+
 import { pool } from "@/lib/db";
 
 export const runtime = "nodejs";
 
 export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const user = await currentUser();
-  if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const member = await requireMember("editor");
+  if (denied(member)) return member;
+  const { user } = member;
   const { id } = await context.params;
   const { status } = await request.json().catch(() => ({}));
   if (!/^\d+$/.test(id) || !["approved", "rejected", "applied"].includes(status)) return NextResponse.json({ error: "Invalid request" }, { status: 400 });

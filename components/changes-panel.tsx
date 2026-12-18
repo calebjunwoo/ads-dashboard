@@ -7,7 +7,7 @@ type Change = { id: number; created_at: string; provider: string; campaign_name:
 const NEXT: Record<string, Array<[string, string]>> = { proposed: [["approved", "Approve"], ["rejected", "Reject"]], approved: [["applied", "Mark applied"], ["rejected", "Reject"]] };
 
 /** Save the plan as proposed changes, decide on them, and export them. The app never edits an ad account. */
-export default function ChangesPanel({ canPropose }: { canPropose: boolean }) {
+export default function ChangesPanel({ canPropose, canDecide }: { canPropose: boolean; canDecide: boolean }) {
   const [changes, setChanges] = useState<Change[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,7 +36,7 @@ export default function ChangesPanel({ canPropose }: { canPropose: boolean }) {
         <td><div className="campaign-cell"><span className={`chip ${c.provider}`}>{c.provider === "google" ? "G" : "M"}</span>{c.campaign_name}</div></td>
         <td>{Number(c.daily_from).toFixed(0)} → <strong>{Number(c.daily_to).toFixed(0)}</strong> {c.currency}</td>
         <td><span className={`status-pill ${c.status}`}>{c.status}</span></td>
-        <td>{(NEXT[c.status] ?? []).map(([to, label]) => <button key={to} className="button small-button" disabled={busy} onClick={() => act(`/api/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: to }) }, `Marked ${to}.`)}>{label}</button>)}</td>
+        <td>{canDecide && (NEXT[c.status] ?? []).map(([to, label]) => <button key={to} className="button small-button" disabled={busy} onClick={() => act(`/api/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: to }) }, `Marked ${to}.`)}>{label}</button>)}</td>
       </tr>)}</tbody>
     </table></div> : <p className="muted small">Nothing proposed yet.</p>}
   </section>;

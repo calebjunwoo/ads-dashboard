@@ -1,20 +1,23 @@
+import { denied, requireMember } from "@/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { createBatch, listChanges } from "@/lib/changes-store.mjs";
-import { currentUser } from "@/lib/connections";
+
 import { pool } from "@/lib/db";
 import { loadPlanner } from "@/lib/planner";
 
 export const runtime = "nodejs";
 
 export async function GET() {
-  if (!(await currentUser())) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const member = await requireMember("viewer");
+  if (denied(member)) return member;
   return NextResponse.json({ changes: await listChanges(pool) });
 }
 
 /** Save the planner's current recommendation as proposed changes. Amounts come from the server's plan, not the browser. */
 export async function POST(request: NextRequest) {
-  const user = await currentUser();
-  if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const member = await requireMember("editor");
+  if (denied(member)) return member;
+  const { user } = member;
   const body = await request.json().catch(() => ({}));
   const data = await loadPlanner();
   if (data.needsSetup || !data.plan.ok) return NextResponse.json({ error: "There is no plan to propose" }, { status: 400 });

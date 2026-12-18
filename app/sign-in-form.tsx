@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 
-export default function SignInForm() {
+export default function SignInForm({ next = "/overview", note }: { next?: string; note?: string }) {
   const [mode, setMode] = useState<"in" | "up">("in");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -19,13 +19,13 @@ export default function SignInForm() {
       : await authClient.signUp.email({ email, password, name: String(form.get("name") || email) });
     setBusy(false);
     if (result.error) { setError(result.error.message || "Could not sign in."); return; }
-    window.location.assign("/dashboard");
+    window.location.assign(next.startsWith("/") && !next.startsWith("//") ? next : "/overview");
   }
 
   return <main className="auth-center">
     <section className="card auth-card">
       <h2>Cross-channel ads dashboard</h2>
-      <p>Sign in to connect your own Google Ads and Meta Ads accounts. Access is read-only.</p>
+      <p>{note ?? "Sign in to see this workspace's ad performance. Access to ad accounts is read-only."}</p>
       <div className="mode-switch" role="tablist">
         <button type="button" className={mode === "in" ? "active" : ""} onClick={() => setMode("in")}>Sign in</button>
         <button type="button" className={mode === "up" ? "active" : ""} onClick={() => setMode("up")}>Create account</button>

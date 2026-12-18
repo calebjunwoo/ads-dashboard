@@ -16,7 +16,7 @@ Requirements: Node 20+ and PostgreSQL. Copy `.env.example` to `.env` and fill it
 
 ```bash
 npm install
-npm run db:migrate   # applies numbered migrations in db/migrations; safe to re-run
+npm run db:migrate   # creates the sign-in tables, then applies db/migrations in order; safe to re-run
 npm run dev
 ```
 
@@ -64,6 +64,20 @@ An earlier version fitted one model of total store revenue on all campaigns at o
 
 What this check does not cover: the sample's platforms over-credit every campaign by the same share, so calibrating to the store fixes it exactly. Real platforms credit some campaigns (retargeting, brand search) far more generously than others, which this planner cannot see. Before a large move, a geo or holdout test (see [incrementality-lab](https://github.com/calebjunwoo/incrementality-lab)) is the way to check it.
 
+### Team access
+
+One instance holds one company's data, so it is closed by default. The first person to sign in becomes the owner. Anyone else who signs up sees a "not a member" page until the owner invites them.
+
+- **Owner**: everything below, plus the workspace currency, report recipients and people.
+- **Editor**: connects accounts and stores, runs the sync, and proposes, approves and rejects budget changes.
+- **Viewer**: reads the overview, diagnosis, planner and proposed changes.
+
+An invite is a one-time link for one email address, valid for 7 days; only a hash of it is stored. It only works when the person signs in with that address. The last owner cannot be demoted or removed.
+
+### Monday report
+
+Every Monday morning in the workspace's time zone, the app sends last week against the week before, the top findings and the planner's suggestion, by email (through Resend; set `RESEND_API_KEY` and `REPORT_FROM_EMAIL`) and to a Slack channel (incoming webhook, stored encrypted). A daily job (`/api/report`) sends it once per ISO week. Connections has a preview and a "send a test now" button.
+
 ### Currencies
 
 Each workspace reports in one currency. Accounts and stores in other currencies are converted with the European Central Bank's daily reference rates (fetched through Frankfurter during the sync; weekends use the last earlier rate). For a currency the ECB does not cover, or to match a finance team's rate, set a manual rate under Connections; it applies from its date until a newer one. An account with no usable rate is left out of the totals and named on the page rather than counted at the wrong value.
@@ -81,8 +95,8 @@ Next.js (App Router) with TypeScript, Tailwind CSS and PostgreSQL. Route handler
 
 ## Verification
 
-- 74 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table, the sample data, each diagnosis rule (including that it stays quiet on steady data and finds the problems planted in the sample), the planner (non-negative least squares, curve recovery, allocation under limits, refusing with too little history, keeping flat campaigns, the no-move rule, store calibration and recent-results scaling) and the change approval order. Six of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
-- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, the store comparison, campaign filter, search and date range, the demo diagnosis and planner pages, and that `/planner` redirects anonymous visitors.
+- 83 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table, the sample data, each diagnosis rule (including that it stays quiet on steady data and finds the problems planted in the sample), the planner (non-negative least squares, curve recovery, allocation under limits, refusing with too little history, keeping flat campaigns, the no-move rule, store calibration and recent-results scaling) the change approval order, roles and invites (first owner, invite only for its email, once, before expiry, never removing the last owner), and the weekly report (content order, escaping, Slack blocks, Monday in the workspace's time zone, ISO weeks). Nine of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
+- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, the store comparison, campaign filter, search and date range, the demo diagnosis and planner pages, and that `/planner` redirects anonymous visitors. With `E2E_DATABASE_URL` set (CI does), three more sign up real users against a migrated database: the first becomes owner and invites a viewer, a stranger who signs up is turned away and cannot use someone else's invite, and the viewer gets in read-only and cannot reuse the link.
 - CI runs on every push and pull request: unit tests, production build, type check, the smoke test, `npm audit`, a small Semgrep rule set and a gitleaks scan of the full Git history.
 
 ```bash

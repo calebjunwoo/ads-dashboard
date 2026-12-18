@@ -3,7 +3,7 @@ import ChangesPanel from "@/components/changes-panel";
 
 const dateLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-export default function PlannerView({ data }: { data: PlannerData }) {
+export default function PlannerView({ data, canEdit = false }: { data: PlannerData; canEdit?: boolean }) {
   const money = new Intl.NumberFormat("en", { style: "currency", currency: data.currency, maximumFractionDigits: 0 });
   const plan = data.plan;
   return <>
@@ -40,7 +40,7 @@ export default function PlannerView({ data }: { data: PlannerData }) {
         </table></div>
         {data.fixed.length > 0 && <p className="muted small">Kept as they are: {data.fixed.map(f => `${f.name} (${f.reason})`).join("; ")}.</p>}
       </section>
-      {data.demo ? <p className="footer-note">Sign in on your own instance to save a plan as proposed changes, approve them and export them.</p> : <ChangesPanel canPropose={plan.confident} />}
+      {data.demo ? <p className="footer-note">Sign in on your own instance to save a plan as proposed changes, approve them and export them.</p> : <ChangesPanel canPropose={plan.confident && canEdit} canDecide={canEdit} />}
     </>}
     <p className="footer-note">Each campaign&apos;s curve uses the revenue its own platform credits it with. Platforms credit some campaigns more generously than others (retargeting usually most), which this planner cannot see; a geo or holdout test is the way to check a big move.</p>
   </>;

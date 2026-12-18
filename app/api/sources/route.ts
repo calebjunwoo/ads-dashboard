@@ -1,5 +1,6 @@
+import { denied, requireMember } from "@/lib/access";
 import { NextRequest, NextResponse } from "next/server";
-import { currentUser, getConnection, storeConnection } from "@/lib/connections";
+import { getConnection, storeConnection } from "@/lib/connections";
 import { pool } from "@/lib/db";
 import { checkShopDomain, describeShop, listGa4Properties } from "@/lib/store-sources";
 
@@ -7,8 +8,9 @@ export const runtime = "nodejs";
 
 /** GA4 and Shopify: what is connected, what can be added, and what is in the daily sync. */
 export async function GET() {
-  const user = await currentUser();
-  if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const member = await requireMember("editor");
+  if (denied(member)) return member;
+  const { user } = member;
   const [ga4, shopify, sources] = await Promise.all([
     getConnection(user.id, "ga4"), getConnection<{ shop: string }>(user.id, "shopify"),
     pool.query("SELECT kind, source_id, name, enabled FROM data_sources WHERE user_id = $1 ORDER BY kind, name", [user.id]),
@@ -26,8 +28,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const user = await currentUser();
-  if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const member = await requireMember("editor");
+  if (denied(member)) return member;
+  const { user } = member;
   try {
     const body = await request.json();
     if (body.kind === "ga4") {

@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { currentUser } from "@/lib/connections";
+import { denied, requireMember } from "@/lib/access";
 import { isCronRequest, syncAll } from "@/lib/sync";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
 async function handle(request: NextRequest) {
-  if (!isCronRequest(request.headers.get("authorization")) && !(await currentUser())) {
-    return NextResponse.json({ error: "Not allowed" }, { status: 401 });
+  if (!isCronRequest(request.headers.get("authorization"))) {
+    const member = await requireMember("editor");
+    if (denied(member)) return member;
   }
   try {
     return NextResponse.json(await syncAll());

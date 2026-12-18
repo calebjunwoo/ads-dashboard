@@ -1,14 +1,16 @@
+import { denied, requireMember } from "@/lib/access";
 import { NextRequest, NextResponse } from "next/server";
 import { digits, listAccounts } from "@/lib/ad-platforms";
-import { currentUser } from "@/lib/connections";
+
 import { pool } from "@/lib/db";
 
 export const runtime = "nodejs";
 
 /** Accounts the signed-in user added to the daily sync. */
 export async function GET() {
-  const user = await currentUser();
-  if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const member = await requireMember("editor");
+  if (denied(member)) return member;
+  const { user } = member;
   const { rows } = await pool.query(
     "SELECT provider, account_id, name, manager_id, enabled FROM ad_accounts WHERE user_id = $1 ORDER BY provider, name",
     [user.id],
@@ -18,8 +20,9 @@ export async function GET() {
 
 /** Add an account to the daily sync. It must be one the user's own connection can see. */
 export async function POST(request: NextRequest) {
-  const user = await currentUser();
-  if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const member = await requireMember("editor");
+  if (denied(member)) return member;
+  const { user } = member;
   try {
     const body = await request.json();
     const provider = body.provider;

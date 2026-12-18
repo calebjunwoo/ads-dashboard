@@ -12,6 +12,7 @@ export default defineConfig({
   webServer: {
     command: 'npm run start -- --hostname 127.0.0.1 --port 3107',
     url: 'http://127.0.0.1:3107', reuseExistingServer: false,
-    env: { BETTER_AUTH_SECRET: 'local-browser-test-only-placeholder-never-production-2026', BETTER_AUTH_URL: 'http://127.0.0.1:3107', NEXT_PUBLIC_APP_URL: 'http://127.0.0.1:3107' },
+    // E2E_DATABASE_URL turns on the signed-in tests in roles.spec.ts against a migrated, empty database.
+    env: { BETTER_AUTH_SECRET: 'local-browser-test-only-placeholder-never-production-2026', BETTER_AUTH_URL: 'http://127.0.0.1:3107', NEXT_PUBLIC_APP_URL: 'http://127.0.0.1:3107', ...(process.env.E2E_DATABASE_URL ? { DATABASE_URL: process.env.E2E_DATABASE_URL } : {}) },
   },
 });

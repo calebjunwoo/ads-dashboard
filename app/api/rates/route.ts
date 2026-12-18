@@ -1,5 +1,6 @@
+import { denied, requireMember } from "@/lib/access";
 import { NextRequest, NextResponse } from "next/server";
-import { currentUser } from "@/lib/connections";
+
 import { pool } from "@/lib/db";
 import { saveRates } from "@/lib/metrics-store.mjs";
 
@@ -7,13 +8,15 @@ export const runtime = "nodejs";
 
 /** Manual exchange rates. Each applies from its date until a newer manual rate for the same pair. */
 export async function GET() {
-  if (!(await currentUser())) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const member = await requireMember("viewer");
+  if (denied(member)) return member;
   const { rows } = await pool.query("SELECT to_char(date, 'YYYY-MM-DD') AS date, base, quote, rate::float8 AS rate FROM fx_rates WHERE source = 'manual' ORDER BY date DESC LIMIT 100");
   return NextResponse.json({ rates: rows });
 }
 
 export async function POST(request: NextRequest) {
-  if (!(await currentUser())) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  const member = await requireMember("editor");
+  if (denied(member)) return member;
   try {
     const body = await request.json();
     const base = String(body.from || "").toUpperCase();

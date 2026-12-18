@@ -1,6 +1,7 @@
+import { denied, requireMember } from "@/lib/access";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { currentUser, createOAuthState } from "@/lib/connections";
+import { createOAuthState } from "@/lib/connections";
 import type { Provider } from "@/lib/ads-core.mjs";
 
 export const runtime = "nodejs";
@@ -14,8 +15,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pro
   if (rawProvider !== "google" && rawProvider !== "meta" && rawProvider !== "ga4") return NextResponse.json({ error: "Unknown provider" }, { status: 404 });
   const provider = rawProvider as Provider | "ga4";
   const viaGoogle = provider !== "meta";
-  const user = await currentUser();
-  if (!user) return NextResponse.redirect(new URL("/", request.url));
+  const member = await requireMember("editor");
+  if (denied(member)) return member;
+  const { user } = member;
   const clientId = viaGoogle ? process.env.GOOGLE_CLIENT_ID : process.env.META_APP_ID;
   if (!clientId) return NextResponse.json({ error: `${provider} OAuth credentials are not configured` }, { status: 503 });
 
