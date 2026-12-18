@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 type Option = { code?: string; id?: string; label: string };
-type Settings = { currency: string; timeZone: string } | null;
+type Settings = { currency: string; timeZone: string; monthlyBudget?: number | null; minSpend?: number | null } | null;
 type SyncedAccount = { provider: "google" | "meta"; account_id: string; name: string; enabled: boolean };
 type Available = { provider: "google" | "meta"; accounts: Array<{ id: string; name: string }>; connected: boolean };
 
@@ -14,6 +14,8 @@ export default function SetupPanel() {
   const [zones, setZones] = useState<Option[]>([]);
   const [currency, setCurrency] = useState("");
   const [timeZone, setTimeZone] = useState("");
+  const [monthlyBudget, setMonthlyBudget] = useState("");
+  const [minSpend, setMinSpend] = useState("");
   const [synced, setSynced] = useState<SyncedAccount[]>([]);
   const [available, setAvailable] = useState<Available[]>([]);
   const [message, setMessage] = useState("");
@@ -26,6 +28,8 @@ export default function SetupPanel() {
       setSettings(body.settings); setCurrencies(body.currencies); setZones(body.timeZones);
       setCurrency(body.settings?.currency ?? "AUD");
       setTimeZone(body.settings?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+      setMonthlyBudget(body.settings?.monthlyBudget != null ? String(body.settings.monthlyBudget) : "");
+      setMinSpend(body.settings?.minSpend != null ? String(body.settings.minSpend) : "");
     }
     if (a.ok) setSynced((await a.json()).accounts);
     if (c.ok) setAvailable((await c.json()).connections || []);
@@ -58,10 +62,12 @@ export default function SetupPanel() {
   return <section className="card setup-card" aria-labelledby="setup-title">
     <h2 id="setup-title">Workspace setup</h2>
     {message && <div className="notice" role="status">{message}</div>}
-    <form className="setup-row" onSubmit={e => { e.preventDefault(); call("/api/settings", { method: "PUT", body: JSON.stringify({ currency, timeZone }) }, "Settings saved."); }}>
+    <form className="setup-row" onSubmit={e => { e.preventDefault(); call("/api/settings", { method: "PUT", body: JSON.stringify({ currency, timeZone, monthlyBudget, minSpend }) }, "Settings saved."); }}>
       <label className="field"><span>Reporting currency</span><select value={currency} onChange={e => setCurrency(e.target.value)}>{currencies.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}</select></label>
       <label className="field"><span>Time zone for daily totals</span><select value={timeZone} onChange={e => setTimeZone(e.target.value)}>{zones.map(z => <option key={z.id} value={z.id}>{z.label}</option>)}</select></label>
       <button className="button primary" disabled={busy || !currency || !timeZone}>{settings ? "Update" : "Save"}</button>
+      <label className="field"><span>Monthly ad budget (optional)</span><input inputMode="decimal" value={monthlyBudget} onChange={e => setMonthlyBudget(e.target.value)} placeholder="Used for pacing" /></label>
+      <label className="field"><span>Smallest weekly spend to judge (optional)</span><input inputMode="decimal" value={minSpend} onChange={e => setMinSpend(e.target.value)} placeholder="Default: 2% of weekly spend" /></label>
     </form>
     <p className="muted small">Set these once. Changing them later re-labels history, so pick the currency your client reports in.</p>
     <h3>Accounts in the daily sync</h3>

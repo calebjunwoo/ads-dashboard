@@ -6,8 +6,11 @@ import { fetchEcbRates, fetchGa4Days, fetchShopifyDays } from "@/lib/store-sourc
 import { redact, runSourceSync, runSync, syncWindow, todayIn, type Source, type SyncAccount } from "@/lib/sync-core.mjs";
 
 export async function instanceSettings() {
-  const { rows } = await pool.query<{ currency: string; time_zone: string }>("SELECT currency, time_zone FROM instance_settings WHERE id");
-  return rows[0] ? { currency: rows[0].currency, timeZone: rows[0].time_zone } : null;
+  const { rows } = await pool.query<{ currency: string; time_zone: string; monthly_budget: string | null; min_spend: string | null }>(
+    "SELECT currency, time_zone, monthly_budget, min_spend FROM instance_settings WHERE id",
+  );
+  const r = rows[0];
+  return r ? { currency: r.currency, timeZone: r.time_zone, monthlyBudget: r.monthly_budget == null ? null : Number(r.monthly_budget), minSpend: r.min_spend == null ? null : Number(r.min_spend) } : null;
 }
 
 export async function enabledAccounts(): Promise<SyncAccount[]> {

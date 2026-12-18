@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { CampaignRow, Day, Summary } from "@/lib/overview-core.mjs";
 import type { OverviewData } from "@/lib/overview";
+import type { Finding } from "@/lib/diagnosis-core.mjs";
 
 type Ready = Extract<OverviewData, { needsSetup: false }>;
 type Provider = "google" | "meta";
@@ -127,7 +128,7 @@ function Kpi({ label, value, change, lowerIsBetter, neutral, foot }: { label: st
   return <article className="card metric"><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-foot"><Delta value={change} lowerIsBetter={lowerIsBetter} neutral={neutral} /> {foot}</div></article>;
 }
 
-export default function OverviewView({ data, basePath }: { data: Ready; basePath: string }) {
+export default function OverviewView({ data, basePath, findings = [], diagnosisHref }: { data: Ready; basePath: string; findings?: Finding[]; diagnosisHref?: string }) {
   const f = formatters(data.settings.currency);
   const t: Summary = data.totals;
   const share = (p: Provider) => (t.spend ? (data.channels.find(c => c.provider === p)?.spend ?? 0) / t.spend : 0);
@@ -150,6 +151,10 @@ export default function OverviewView({ data, basePath }: { data: Ready; basePath
         <Kpi label="CPA" value={f.money2(t.cpa)} change={data.change.cpa} lowerIsBetter foot="spend ÷ conversions" />
         <Kpi label="CTR" value={f.pct(t.ctr)} change={data.change.ctr} foot="clicks ÷ impressions" />
       </section>
+      {findings.length > 0 && diagnosisHref && <section className="card findings-strip" aria-labelledby="look-title">
+        <div className="strip-head"><h2 id="look-title">To look at this week</h2><a href={diagnosisHref}>All {findings.length} findings →</a></div>
+        <ul>{findings.slice(0, 3).map(fi => <li key={fi.id}><span className={`sev ${fi.severity}`}>{fi.severity}</span><span><strong>{fi.title}</strong>{fi.campaignName && <span className="muted"> · {fi.campaignName}</span>}</span></li>)}</ul>
+      </section>}
       {data.missingRates.length > 0 && <div className="notice" role="alert">Left out of the totals: {data.missingRates.map(m => `${m.provider === "google" ? "Google Ads" : "Meta Ads"} ${m.accountId} (${m.currency})`).join(", ")}. There is no {data.settings.currency} exchange rate for these accounts yet. Run a sync, or set a manual rate in Connections.</div>}
       {data.store ? <section className="store-strip card" aria-labelledby="store-title">
         <div className="store-intro"><h2 id="store-title">What the store recorded</h2><p className="muted">From {data.store.source}. Orders after refunds, in {data.settings.currency}.</p></div>

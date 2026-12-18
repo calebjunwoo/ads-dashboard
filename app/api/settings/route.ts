@@ -14,13 +14,23 @@ export async function GET() {
 export async function PUT(request: NextRequest) {
   if (!(await currentUser())) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   try {
-    const { currency, timeZone } = validateSettings(await request.json());
+    const body = await request.json();
+    const { currency, timeZone } = validateSettings(body);
+    const optional = (v: unknown, name: string) => {
+      if (v === null || v === undefined || v === "") return null;
+      const x = Number(v);
+      if (!Number.isFinite(x) || x < 0) throw new Error(`${name} must be a positive number`);
+      return x;
+    };
+    const monthlyBudget = optional(body.monthlyBudget, "Monthly budget");
+    const minSpend = optional(body.minSpend, "Minimum weekly spend");
     await pool.query(
-      `INSERT INTO instance_settings (id, currency, time_zone) VALUES (true, $1, $2)
-       ON CONFLICT (id) DO UPDATE SET currency = EXCLUDED.currency, time_zone = EXCLUDED.time_zone, updated_at = now()`,
-      [currency, timeZone],
+      `INSERT INTO instance_settings (id, currency, time_zone, monthly_budget, min_spend) VALUES (true, $1, $2, $3, $4)
+       ON CONFLICT (id) DO UPDATE SET currency = EXCLUDED.currency, time_zone = EXCLUDED.time_zone,
+         monthly_budget = EXCLUDED.monthly_budget, min_spend = EXCLUDED.min_spend, updated_at = now()`,
+      [currency, timeZone, monthlyBudget || null, minSpend],
     );
-    return NextResponse.json({ settings: { currency, timeZone } });
+    return NextResponse.json({ settings: { currency, timeZone, monthlyBudget, minSpend } });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid settings" }, { status: 400 });
   }

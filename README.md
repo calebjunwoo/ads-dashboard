@@ -35,6 +35,10 @@ Platforms report the revenue they attribute to their own ads, and Google and Met
 
 The overview then shows store revenue, orders, MER (store revenue ÷ ad spend), ad cost per order, and how many times the store's revenue the platforms claim.
 
+### Diagnosis
+
+The Diagnosis page compares each campaign's last 7 days with the 28 before and lists what needs a look: ROAS or cost per conversion moving the wrong way, spend with no conversions, falling click-through on Meta, campaigns that look held back by their budget, monthly budget pacing, and a shift in how much revenue the platforms claim against the store. Each finding shows the numbers behind it, a rough size in money and a suggested action. The rules and thresholds are written out in `docs/diagnosis.md`; they point at where to look and do not prove a cause.
+
 ### Currencies
 
 Each workspace reports in one currency. Accounts and stores in other currencies are converted with the European Central Bank's daily reference rates (fetched through Frankfurter during the sync; weekends use the last earlier rate). For a currency the ECB does not cover, or to match a finance team's rate, set a manual rate under Connections; it applies from its date until a newer one. An account with no usable rate is left out of the totals and named on the page rather than counted at the wrong value.
@@ -52,8 +56,8 @@ Next.js (App Router) with TypeScript, Tailwind CSS and PostgreSQL. Route handler
 
 ## Verification
 
-- 48 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table and the sample data. Five of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
-- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, the store comparison, campaign filter, search and date range.
+- 60 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table, the sample data, and each diagnosis rule (including that it stays quiet on steady data and finds the problems planted in the sample). Five of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
+- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, the store comparison, campaign filter, search and date range, and the demo diagnosis page.
 - CI runs on every push and pull request: unit tests, production build, type check, the smoke test, `npm audit`, a small Semgrep rule set and a gitleaks scan of the full Git history.
 
 ```bash

@@ -39,3 +39,17 @@ test('overview redirects anonymous visitors to sign-in', async ({ page }) => {
   await page.goto('/overview');
   await expect(page).toHaveURL(/\/$/);
 });
+
+test('demo diagnosis lists findings with evidence and actions', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/demo');
+  await page.getByRole('link', { name: /All \d+ findings/ }).click();
+  await expect(page).toHaveURL(/\/demo\/diagnosis$/);
+  const findings = page.locator('.finding');
+  await expect(findings.first()).toBeVisible();
+  await expect(page.getByText('UGC creative test · Q4').first()).toBeVisible();
+  await expect(page.getByText('Possibly held back by its budget')).toBeVisible();
+  await expect(findings.first().getByText('Suggested action.')).toBeVisible();
+  expect(errors).toEqual([]);
+});
