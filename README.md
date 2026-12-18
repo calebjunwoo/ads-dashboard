@@ -22,9 +22,11 @@ npm run dev
 
 `.env.example` documents every variable. Google needs a developer token and an OAuth client; Meta needs an app with `ads_read`. A live deployment also needs `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` set to the public origin, the OAuth redirect URIs registered for that origin, and `CRON_SECRET` for the daily sync.
 
+To put it in front of a team, use one of the two guides: [Vercel with Neon or Supabase](docs/deploy-vercel.md), or [Docker Compose on your own server](docs/deploy-docker.md) (Postgres, the app, migrations and a daily scheduler in one file). [Upgrading](docs/upgrading.md) covers new versions.
+
 To look around without any account, run `npm run dev` and open `/demo`. It shows the overview on generated sample data and needs no database.
 
-After signing in: choose the workspace currency and time zone (every ISO 4217 currency and IANA time zone is available), connect Google Ads and Meta, and add the ad accounts to sync. A daily job (`/api/sync`, scheduled in `vercel.json`) pulls 180 days on the first run and then re-pulls the last 7 days each time, because platforms keep revising conversions. The overview reads from Postgres, not from the ad APIs.
+After signing in: choose the workspace currency and time zone (every ISO 4217 currency and IANA time zone is available), connect Google Ads and Meta, and add the ad accounts to sync. A daily job (`/api/sync`, scheduled in `vercel.json`, or by the scheduler container under Docker) pulls 180 days on the first run and then re-pulls the last 7 days each time, because platforms keep revising conversions. The overview reads from Postgres, not from the ad APIs.
 
 ### Store and analytics
 
@@ -84,20 +86,20 @@ Each workspace reports in one currency. Accounts and stores in other currencies 
 
 ## Design choices
 
-- Each user signs in to their own workspace (Better Auth, email and password).
-- They connect Google Ads (`adwords` scope) and Meta Ads (`ads_read`) through the platforms' own consent screens. The app lists the ad accounts that person can already see, including accounts under a Google Ads manager (MCC) ID.
-- OAuth tokens are encrypted with AES-256-GCM before they reach Postgres. Report routes look up connections by the signed-in user's ID, so one user cannot request another user's account. Disconnecting an account deletes its stored token.
+- One instance is one company's workspace. People sign in with email and password (Better Auth) and get a role; see Team access.
+- Editors connect Google Ads (`adwords` scope) and Meta Ads (`ads_read`) through the platforms' own consent screens. The app lists the ad accounts that person can already see, including accounts under a Google Ads manager (MCC) ID. Each person's token stays theirs: only they can add or remove the accounts it reaches, and the synced numbers go into the shared workspace.
+- OAuth tokens and the Slack webhook are encrypted with AES-256-GCM before they reach Postgres. Disconnecting deletes the stored token. The app only reads from ad accounts; it never changes a budget or a campaign. Approved budget changes are exported as CSV for someone to apply.
 - Google and Meta responses are normalized into one schema (spend, impressions, clicks, conversions, revenue). The dashboard shows spend, revenue, ROAS, CPA and CTR for a date range, plus a campaign table. Conversion definitions differ by platform (Meta uses purchases, then leads; Google uses the account's primary conversions), and the dashboard says so below the totals.
 
 ### Architecture
 
-Next.js (App Router) with TypeScript, Tailwind CSS and PostgreSQL. Route handlers live in `app/`, provider and auth logic in `lib/`, migrations in `db/`, and tests in `tests/`.
+Next.js (App Router) with TypeScript and PostgreSQL. Route handlers live in `app/`, provider and auth logic in `lib/`, migrations in `db/`, and tests in `tests/`.
 
 ## Verification
 
-- 83 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table, the sample data, each diagnosis rule (including that it stays quiet on steady data and finds the problems planted in the sample), the planner (non-negative least squares, curve recovery, allocation under limits, refusing with too little history, keeping flat campaigns, the no-move rule, store calibration and recent-results scaling) the change approval order, roles and invites (first owner, invite only for its email, once, before expiry, never removing the last owner), and the weekly report (content order, escaping, Slack blocks, Monday in the workspace's time zone, ISO weeks). Nine of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
+- 86 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table, the sample data, each diagnosis rule (including that it stays quiet on steady data and finds the problems planted in the sample), the planner (non-negative least squares, curve recovery, allocation under limits, refusing with too little history, keeping flat campaigns, the no-move rule, store calibration and recent-results scaling) the change approval order, roles and invites (first owner, invite only for its email, once, before expiry, never removing the last owner), and the weekly report (content order, escaping, Slack blocks, Monday in the workspace's time zone, ISO weeks), and the Docker scheduler's daily timing. Nine of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
 - Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, the store comparison, campaign filter, search and date range, the demo diagnosis and planner pages, and that `/planner` redirects anonymous visitors. With `E2E_DATABASE_URL` set (CI does), three more sign up real users against a migrated database: the first becomes owner and invites a viewer, a stranger who signs up is turned away and cannot use someone else's invite, and the viewer gets in read-only and cannot reuse the link.
-- CI runs on every push and pull request: unit tests, production build, type check, the smoke test, `npm audit`, a small Semgrep rule set and a gitleaks scan of the full Git history.
+- CI runs on every push and pull request: unit tests, production build, type check, the browser tests, a Docker Compose start-up (migrations applied, demo page served, cron route refuses without the secret, scheduler running, second migration a no-op), `npm audit`, a small Semgrep rule set and a gitleaks scan of the full Git history.
 
 ```bash
 npm test
@@ -107,7 +109,7 @@ npm run build
 
 ## Scope
 
-The public version's live Google Ads, Meta, GA4, Shopify and exchange-rate calls, real OAuth sign-in and cross-user isolation against a real database have not been verified here; parsing and calculations are tested against fixtures shaped like the documented responses. A Google developer token needs Google's approval before it works against accounts you don't manage.
+Sign-in, roles and invites are tested against a real database. The live Google Ads, Meta, GA4, Shopify and exchange-rate calls, the platforms' OAuth consent screens, and email and Slack delivery have not been verified here; parsing and calculations are tested against fixtures shaped like the documented responses. A Google developer token needs Google's approval before it works against accounts you don't manage.
 
 ## License
 
