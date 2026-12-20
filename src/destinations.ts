@@ -1,3 +1,4 @@
+import type { Destination } from "./consent.js";
 import { normalizeEmail, normalizePhone, sha256Hex } from "./identity.js";
 import type { TrackingEvent } from "./schema.js";
 
@@ -10,6 +11,12 @@ export type DestinationConfig = {
   googleApiVersion?: string;
   ga4MeasurementId: string;
   defaultCountry?: string;
+  /** Destinations to send to. Missing means all three. */
+  enabled?: Destination[];
+  /** Test mode: Google checks the upload without recording it. */
+  googleValidateOnly?: boolean;
+  /** Test mode: GA4's validation endpoint, which records nothing. */
+  ga4Debug?: boolean;
 };
 
 /** A request ready to send, minus credentials, which the transport adds. */
@@ -89,7 +96,9 @@ export function buildGoogleEnhanced(event: TrackingEvent, config: DestinationCon
   return {
     ok: true,
     url: `https://googleads.googleapis.com/${version}/customers/${config.googleCustomerId}:uploadClickConversions`,
-    body: { conversions: [conversion], partialFailure: true },
+    body: config.googleValidateOnly
+      ? { conversions: [conversion], partialFailure: true, validateOnly: true }
+      : { conversions: [conversion], partialFailure: true },
   };
 }
 
@@ -110,7 +119,7 @@ export function buildGa4(event: TrackingEvent, config: DestinationConfig): Built
   const flag = (v: string) => (v === "granted" ? "GRANTED" : "DENIED");
   return {
     ok: true,
-    url: `https://www.google-analytics.com/mp/collect?measurement_id=${config.ga4MeasurementId}`,
+    url: `https://www.google-analytics.com/${config.ga4Debug ? "debug/mp" : "mp"}/collect?measurement_id=${config.ga4MeasurementId}`,
     body: {
       client_id: event.user.ga_client_id,
       timestamp_micros: event.event_time * 1_000_000,

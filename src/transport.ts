@@ -26,7 +26,8 @@ export function createMockTransport(opts: {
 export type Credentials = {
   metaAccessToken?: string;
   googleDeveloperToken?: string;
-  googleAccessToken?: string;
+  /** A fixed token, or a function that returns a fresh one (see google-auth.ts). */
+  googleAccessToken?: string | (() => Promise<string>);
   googleLoginCustomerId?: string;
   ga4ApiSecret?: string;
 };
@@ -49,7 +50,11 @@ export function createHttpTransport(creds: Credentials, fetchFn: FetchFn = fetch
         throw new Error("google credentials missing");
       }
       headers["developer-token"] = creds.googleDeveloperToken;
-      headers.authorization = `Bearer ${creds.googleAccessToken}`;
+      const token =
+        typeof creds.googleAccessToken === "function"
+          ? await creds.googleAccessToken()
+          : creds.googleAccessToken;
+      headers.authorization = `Bearer ${token}`;
       if (creds.googleLoginCustomerId) headers["login-customer-id"] = creds.googleLoginCustomerId;
     } else {
       if (!creds.ga4ApiSecret) throw new Error("ga4 credentials missing");

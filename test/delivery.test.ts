@@ -150,3 +150,47 @@ describe("deliver", () => {
     expect(healthy.calls[0]?.key).toBe("google:evt_1");
   });
 });
+
+describe("destinations that are off", () => {
+  it("are skipped without a request", async () => {
+    const { deliver, DeadLetterStore } = await import("../src/delivery.js");
+    const { DedupStore } = await import("../src/dedup.js");
+    const sent: string[] = [];
+    const report = await deliver(
+      {
+        schema_version: 1,
+        event_id: "d1",
+        event_name: "Lead",
+        event_time: 1765700000,
+        source: "web",
+        user: { email: "a@b.co", ga_client_id: "1.2" },
+        consent: { ad_storage: "granted", ad_user_data: "granted" },
+      },
+      {
+        transport: async (r) => {
+          sent.push(r.destination);
+          return { status: 200 };
+        },
+        dedup: new DedupStore(),
+        deadLetters: new DeadLetterStore(),
+        config: {
+          metaPixelId: "1",
+          metaApiVersion: "v21.0",
+          googleCustomerId: "2",
+          googleConversionAction: "customers/2/conversionActions/3",
+          ga4MeasurementId: "G-X",
+          enabled: ["meta"],
+        },
+        policy: { maxAttempts: 1, baseMs: 1, maxMs: 1 },
+        sleep: async () => {},
+        random: () => 0,
+      },
+    );
+    expect(sent).toEqual(["meta"]);
+    expect(report.results.map((r) => `${r.destination}:${r.outcome}:${r.reason ?? ""}`)).toEqual([
+      "meta:delivered:",
+      "google:skipped:turned off",
+      "ga4:skipped:turned off",
+    ]);
+  });
+});

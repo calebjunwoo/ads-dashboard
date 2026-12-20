@@ -127,3 +127,33 @@ describe("personal data", () => {
     }
   });
 });
+
+describe("test-mode requests", () => {
+  it("asks Google to validate only and sends GA4 to its debug endpoint", async () => {
+    const { buildGoogleEnhanced, buildGa4 } = await import("../src/destinations.js");
+    const event = {
+      schema_version: 1 as const,
+      event_id: "t1",
+      event_name: "Lead" as const,
+      event_time: 1765700000,
+      source: "web" as const,
+      user: { email: "a@b.co", ga_client_id: "1.2" },
+      consent: { ad_storage: "granted" as const, ad_user_data: "granted" as const },
+    };
+    const cfg = {
+      metaPixelId: "1",
+      metaApiVersion: "v21.0",
+      googleCustomerId: "2",
+      googleConversionAction: "customers/2/conversionActions/3",
+      ga4MeasurementId: "G-X",
+      googleValidateOnly: true,
+      ga4Debug: true,
+    };
+    const g = buildGoogleEnhanced(event, cfg);
+    expect(g.ok && (g.body as { validateOnly?: boolean }).validateOnly).toBe(true);
+    const a = buildGa4(event, cfg);
+    expect(a.ok && a.url).toMatch(/^https:\/\/www\.google-analytics\.com\/debug\/mp\/collect\?/);
+    const live = buildGoogleEnhanced(event, { ...cfg, googleValidateOnly: false });
+    expect(live.ok && "validateOnly" in (live.body as object)).toBe(false);
+  });
+});

@@ -1,45 +1,9 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { DedupStore } from "../src/dedup.js";
-import { DeadLetterStore, type Transport } from "../src/delivery.js";
-import { createApp, LeadStateStore } from "../src/server.js";
+import { AUTH, setup } from "./helpers.js";
 
 const SECRET = "s3cret";
 const NOW = 1765700000;
-
-function setup(statuses: number[] = [200]) {
-  const logs: string[] = [];
-  const sent: string[] = [];
-  const transport: Transport = async (req) => {
-    sent.push(req.idempotencyKey);
-    return { status: statuses.length > 1 ? statuses.shift()! : statuses[0]! };
-  };
-  const app = createApp({
-    transport,
-    dedup: new DedupStore(),
-    deadLetters: new DeadLetterStore(),
-    leads: new LeadStateStore(),
-    config: {
-      metaPixelId: "1",
-      metaApiVersion: "v21.0",
-      googleCustomerId: "2",
-      googleConversionAction: "customers/2/conversionActions/3",
-      ga4MeasurementId: "G-X",
-    },
-    policy: { maxAttempts: 2, baseMs: 1, maxMs: 1 },
-    sleep: async () => {},
-    random: () => 0,
-    hubspotSecret: SECRET,
-    salesforceSecret: SECRET,
-    adminToken: "admin-token",
-    publicUrl: "https://hooks.example",
-    currency: "AUD",
-    routing: { "APAC:enterprise": "mina", default: "queue" },
-    now: () => NOW * 1000,
-    log: (line) => logs.push(line),
-  });
-  return { app, logs, sent };
-}
 
 const purchase = {
   schema_version: 1,
@@ -59,7 +23,7 @@ describe("POST /events", () => {
     const res = await app.request("/events", {
       method: "POST",
       body: JSON.stringify([purchase, { ...purchase, event_id: "e2", value: undefined }]),
-      headers: { "content-type": "application/json" },
+      headers: { ...AUTH, "content-type": "application/json" },
     });
     expect(res.status).toBe(202);
     const body = (await res.json()) as any;
@@ -73,10 +37,13 @@ describe("POST /events", () => {
 
   it("returns 400 for a body that is not JSON and 413 for too many events", async () => {
     const { app } = setup();
-    expect((await app.request("/events", { method: "POST", body: "{" })).status).toBe(400);
+    expect(
+      (await app.request("/events", { method: "POST", headers: AUTH, body: "{" })).status,
+    ).toBe(400);
     const many = Array.from({ length: 101 }, (_, i) => ({ ...purchase, event_id: `x${i}` }));
     expect(
-      (await app.request("/events", { method: "POST", body: JSON.stringify(many) })).status,
+      (await app.request("/events", { method: "POST", headers: AUTH, body: JSON.stringify(many) }))
+        .status,
     ).toBe(413);
   });
 });
@@ -148,7 +115,7 @@ describe("CRM webhooks", () => {
 describe("POST /replay", () => {
   it("needs the admin token and resends dead letters", async () => {
     const { app } = setup([500, 500, 500, 500, 500, 500, 200]);
-    await app.request("/events", { method: "POST", body: JSON.stringify(purchase) });
+    await app.request("/events", { method: "POST", headers: AUTH, body: JSON.stringify(purchase) });
     expect((await app.request("/replay", { method: "POST" })).status).toBe(401);
     const res = await app.request("/replay", {
       method: "POST",

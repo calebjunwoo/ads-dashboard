@@ -87,6 +87,10 @@ export async function deliver(event: TrackingEvent, deps: DeliveryDeps): Promise
   }
   const results: DestinationResult[] = [];
   for (const [destination, build] of BUILDERS) {
+    if (deps.config.enabled && !deps.config.enabled.includes(destination)) {
+      results.push({ destination, outcome: "skipped", reason: "turned off" });
+      continue;
+    }
     const decision = consentDecision(event.consent, destination);
     if (!decision.send) {
       results.push({ destination, outcome: "blocked", reason: decision.reason });
@@ -164,6 +168,11 @@ export class DeadLetterStore {
       lastStatus: Number(r.last_status),
       attempts: Number(r.attempts),
     }));
+  }
+
+  count(): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS n FROM dead_letters").get() as { n: number };
+    return Number(row.n);
   }
 
   remove(id: number): void {
