@@ -20,7 +20,7 @@ export type OutgoingRequest = {
 /** Sends one request. Credentials are the transport's job. Throwing means a network failure. */
 export type Transport = (
   req: OutgoingRequest,
-) => Promise<{ status: number; retryAfterSec?: number }>;
+) => Promise<{ status: number; retryAfterSec?: number; error?: string }>;
 
 export type RetryPolicy = { maxAttempts: number; baseMs: number; maxMs: number };
 
@@ -57,19 +57,21 @@ function retryable(status: number): boolean {
 export async function sendWithRetry(
   req: OutgoingRequest,
   deps: Pick<DeliveryDeps, "transport" | "policy" | "sleep" | "random">,
-): Promise<{ delivered: boolean; attempts: number; lastStatus: number }> {
+): Promise<{ delivered: boolean; attempts: number; lastStatus: number; error?: string }> {
   let status = 0;
+  let error: string | undefined;
   for (let attempt = 1; attempt <= deps.policy.maxAttempts; attempt++) {
     let retryAfterSec: number | undefined;
     try {
-      ({ status, retryAfterSec } = await deps.transport(req));
+      ({ status, retryAfterSec, error } = await deps.transport(req));
     } catch {
       status = 0;
+      error = "network error";
     }
     if (status >= 200 && status < 300)
       return { delivered: true, attempts: attempt, lastStatus: status };
     if (!retryable(status) || attempt === deps.policy.maxAttempts) {
-      return { delivered: false, attempts: attempt, lastStatus: status };
+      return { delivered: false, attempts: attempt, lastStatus: status, error };
     }
     const backoff = Math.min(deps.policy.maxMs, deps.policy.baseMs * 2 ** (attempt - 1));
     const wait =
@@ -115,7 +117,9 @@ export async function deliver(event: TrackingEvent, deps: DeliveryDeps): Promise
       results.push({
         destination,
         outcome: "dead_letter",
-        reason: `status ${sent.lastStatus}`,
+        reason: sent.error
+          ? `status ${sent.lastStatus}: ${sent.error}`
+          : `status ${sent.lastStatus}`,
         attempts: sent.attempts,
       });
     }

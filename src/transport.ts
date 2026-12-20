@@ -61,6 +61,27 @@ export function createHttpTransport(creds: Credentials, fetchFn: FetchFn = fetch
       url = `${url}&api_secret=${encodeURIComponent(creds.ga4ApiSecret)}`;
     }
     const res = await fetchFn(url, { method: "POST", headers, body: JSON.stringify(req.body) });
+    if (res.ok && (req.destination === "google" || url.includes("/debug/mp/"))) {
+      // Both report rejected rows inside a 200. Only codes go into the error, never values.
+      const data = (await res.json().catch(() => ({}))) as {
+        partialFailureError?: { code?: number };
+        validationMessages?: { fieldPath?: string; validationCode?: string }[];
+      };
+      if (req.destination === "google" && data.partialFailureError) {
+        return {
+          status: 422,
+          error: `google partial failure (code ${data.partialFailureError.code ?? "?"})`,
+        };
+      }
+      const first = data.validationMessages?.[0];
+      if (first) {
+        return {
+          status: 422,
+          error: `ga4 validation: ${first.validationCode ?? "?"} at ${first.fieldPath ?? "?"}`,
+        };
+      }
+      return { status: res.status };
+    }
     const retryAfter = Number(res.headers.get("retry-after"));
     return Number.isFinite(retryAfter) && retryAfter > 0
       ? { status: res.status, retryAfterSec: retryAfter }

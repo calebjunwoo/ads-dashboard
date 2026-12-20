@@ -23,6 +23,44 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run validate -- 1000 1
+      - run: npm run build
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Throwaway settings
+        run: |
+          {
+            echo "ADMIN_TOKEN=$(openssl rand -hex 16)"
+            echo "INGEST_TOKEN=$(openssl rand -hex 16)"
+            echo "SHOPIFY_WEBHOOK_SECRET=$(openssl rand -hex 16)"
+            echo "MOCK_FAIL_RATE=0"
+            echo "MOCK_RATE_LIMIT_RATE=0"
+          } > .env
+      - run: docker compose up -d --build
+      - name: Wait for health
+        run: |
+          for i in $(seq 1 30); do curl -fsS localhost:3000/health && exit 0; sleep 2; done
+          docker compose logs; exit 1
+      - name: Send an event, a signed Shopify order, and check the data survives a restart
+        run: |
+          set -e
+          set -a; . ./.env; set +a
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:3000/events -d '{}')
+          [ "$code" = 401 ]
+          curl -fsS -X POST localhost:3000/events -H "authorization: Bearer $INGEST_TOKEN" -H 'content-type: application/json' \
+            -d '{"schema_version":1,"event_id":"ci-1","event_name":"Lead","event_time":1765700000,"source":"server","user":{"ga_client_id":"1.2"},"consent":{"ad_storage":"denied","ad_user_data":"denied"}}' | grep -q '"accepted":1'
+          body='{"id":42,"currency":"AUD","total_price":"10.00","processed_at":"2026-12-20T00:00:00Z"}'
+          sig=$(printf %s "$body" | openssl dgst -sha256 -hmac "$SHOPIFY_WEBHOOK_SECRET" -binary | base64)
+          send() { curl -fsS -X POST localhost:3000/shop/shopify -H 'x-shopify-topic: orders/paid' -H "x-shopify-hmac-sha256: $sig" -d "$body"; }
+          send | grep -q '"duplicate":false'
+          docker compose restart tracking
+          for i in $(seq 1 30); do curl -fsS localhost:3000/health > /dev/null && break; sleep 2; done
+          send | grep -q '"duplicate":true'
+          curl -fsS localhost:3000/tag.js | grep -q 'window.sst'
+      - if: always()
+        run: docker compose down -v
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 5

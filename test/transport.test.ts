@@ -95,3 +95,43 @@ describe("http transport", () => {
     ).rejects.toThrow(/meta credentials/);
   });
 });
+
+describe("errors inside a 200 response", () => {
+  const req = (destination: "google" | "ga4" | "meta", url = "https://x.example/?a=1") => ({
+    destination,
+    url,
+    body: {},
+    idempotencyKey: "k",
+  });
+  const creds = {
+    metaAccessToken: "MT",
+    googleDeveloperToken: "GD",
+    googleAccessToken: "GA",
+    ga4ApiSecret: "GS",
+  };
+  const reply = (json: unknown) => async () => new Response(JSON.stringify(json), { status: 200 });
+
+  it("counts a Google partial failure as a failed upload", async () => {
+    const t = createHttpTransport(creds, reply({ partialFailureError: { code: 3, message: "x" } }));
+    expect(await t(req("google"))).toEqual({
+      status: 422,
+      error: "google partial failure (code 3)",
+    });
+    const ok = createHttpTransport(creds, reply({ results: [{}] }));
+    expect(await ok(req("google"))).toEqual({ status: 200 });
+  });
+
+  it("counts GA4 validation messages as a failure", async () => {
+    const debug = "https://www.google-analytics.com/debug/mp/collect?measurement_id=G-X";
+    const bad = createHttpTransport(
+      creds,
+      reply({ validationMessages: [{ fieldPath: "events", validationCode: "NAME_INVALID" }] }),
+    );
+    expect(await bad(req("ga4", debug))).toEqual({
+      status: 422,
+      error: "ga4 validation: NAME_INVALID at events",
+    });
+    const good = createHttpTransport(creds, reply({ validationMessages: [] }));
+    expect(await good(req("ga4", debug))).toEqual({ status: 200 });
+  });
+});

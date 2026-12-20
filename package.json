@@ -13,7 +13,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "start": "tsx src/main.ts",
-    "validate": "tsx scripts/validate.ts"
+    "validate": "tsx scripts/validate.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "serve": "node --disable-warning=ExperimentalWarning dist/main.js"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

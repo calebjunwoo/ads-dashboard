@@ -1,0 +1,16 @@
+# One tracking server with its SQLite files on a named volume.
+# Fill in .env (see .env.example), then: docker compose up -d
+services:
+  tracking:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      PORT: "3000"
+      DATA_DIR: /data
+    volumes:
+      - tracking-data:/data
+volumes:
+  tracking-data:
