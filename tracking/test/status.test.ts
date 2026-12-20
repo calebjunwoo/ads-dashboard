@@ -47,7 +47,11 @@ describe("GET /status", () => {
   it("counts failures and keeps only the last 30 days", async () => {
     let now = NOW * 1000;
     const { app } = setup([500], { now: () => now });
-    await app.request("/events", { method: "POST", headers: AUTH, body: JSON.stringify(event("x", "granted")) });
+    await app.request("/events", {
+      method: "POST",
+      headers: AUTH,
+      body: JSON.stringify(event("x", "granted")),
+    });
     now += 31 * 86_400_000;
     await app.request("/events", {
       method: "POST",

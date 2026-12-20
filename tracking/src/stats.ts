@@ -2,7 +2,12 @@ import { DatabaseSync } from "node:sqlite";
 import type { DeliveryReport } from "./delivery.js";
 
 const KEEP_DAYS = 30;
-const COLUMN = { delivered: "delivered", blocked: "blocked", skipped: "skipped", dead_letter: "failed" };
+const COLUMN = {
+  delivered: "delivered",
+  blocked: "blocked",
+  skipped: "skipped",
+  dead_letter: "failed",
+};
 
 export type DayRow = {
   day: string;
@@ -49,7 +54,9 @@ export class StatsStore {
 
   summary(): { received: number; duplicates: number; days: DayRow[] } {
     const totals = this.db
-      .prepare("SELECT COALESCE(SUM(received),0) AS r, COALESCE(SUM(duplicates),0) AS d FROM received_days")
+      .prepare(
+        "SELECT COALESCE(SUM(received),0) AS r, COALESCE(SUM(duplicates),0) AS d FROM received_days",
+      )
       .get() as { r: number; d: number };
     const days = this.db
       .prepare(
