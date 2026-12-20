@@ -1,6 +1,6 @@
 {
-  "name": "cross-channel-ads-dashboard",
-  "version": "0.1.0",
+  "name": "ads-dashboard",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {

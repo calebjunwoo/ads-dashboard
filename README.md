@@ -1,8 +1,8 @@
-# Cross-channel ads dashboard
+# Ads dashboard
 
 [![CI](https://github.com/calebjunwoo/cross-channel-ads-dashboard/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/calebjunwoo/cross-channel-ads-dashboard/actions/workflows/verify.yml)
 
-A Next.js and TypeScript app that connects Google Ads and Meta Ads through their official OAuth flows and shows each signed-in user's campaign performance side by side. It only reads data. Nothing in the app can change a campaign, a budget or a bid.
+A self-hosted marketing dashboard for one company. It pulls Google Ads and Meta Ads through their official APIs, sets them against Shopify or GA4 revenue in one currency, flags what changed this week and why, and suggests a budget split with a range on the expected gain. A team signs in with roles; a summary goes out by email and Slack every Monday. It only reads from ad accounts. Nothing in the app can change a campaign, a budget or a bid.
 
 I use a version of this with client ad accounts in my consulting work. This repository contains no client data or credentials, and none are in its history.
 
