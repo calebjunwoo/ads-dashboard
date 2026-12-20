@@ -23,6 +23,7 @@ import {
   verifyShopify,
   verifyWoo,
 } from "./shop.js";
+import { TAG_JS } from "./tag.js";
 
 const MAX_BATCH = 100;
 const MAX_BROWSER_BATCH = 10;
@@ -119,6 +120,12 @@ export function createApp(deps: AppDeps): Hono {
     c.header("vary", "Origin");
     return true;
   }
+
+  app.get("/tag.js", (c) => {
+    c.header("content-type", "application/javascript; charset=utf-8");
+    c.header("cache-control", "public, max-age=3600");
+    return c.body(TAG_JS);
+  });
 
   app.get("/health", (c) => c.json({ ok: true, deadLetters: deps.deadLetters.count() }));
 
