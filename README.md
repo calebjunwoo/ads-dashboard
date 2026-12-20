@@ -1,6 +1,6 @@
 # server-side-tracking
 
-A small server that takes conversion events from a website and from a CRM, checks them, and sends them to Meta, Google Ads and GA4 in the format each one expects.
+A small server that takes conversions from a website, a Shopify or WooCommerce store and a CRM, checks them, and sends them to Meta, Google Ads and GA4 in the format each one expects. One instance per client, on any machine with Docker.
 
 A private version of this pipeline is in use across more than 50 client accounts. This public version runs on sample data and sends nothing to a real ad account unless you set it up to.
 
@@ -10,19 +10,24 @@ A private version of this pipeline is in use across more than 50 client accounts
 - **Counting each conversion once.** The browser pixel and the server usually report the same purchase. Copies with the same event name and `event_id` inside a 48-hour window are dropped before any request is made.
 - **Personal data.** Emails are trimmed and lowercased and phones put into E.164 before SHA-256 hashing. Meta gets the phone digits without the plus sign and Google gets them with it; Google also gets Gmail addresses without dots in the local part. Raw emails and phones never reach a request, a log line or the dead-letter store.
 - **Consent.** Meta and Google only receive an event when `ad_user_data` and `ad_storage` are granted. GA4 receives the consent flags with the event and no personal data.
-- **Failures.** 429, 5xx and network errors are retried with exponential backoff, and Retry-After is respected. Other 4xx responses are not retried. Each request carries an idempotency key (`<destination>:<event_id>`). Requests that run out of retries go to a dead-letter store that `POST /replay` resends.
+- **Failures.** Google reports rejected rows inside a 200 response, and so does GA4's validation endpoint; both count as failures here, not deliveries. 429, 5xx and network errors are retried with exponential backoff, and Retry-After is respected. Other 4xx responses are not retried. Each request carries an idempotency key (`<destination>:<event_id>`). Requests that run out of retries go to a dead-letter store that `POST /replay` resends.
+- **Shop orders.** Shopify `orders/paid` and WooCommerce order webhooks, signature-checked, become one Purchase per order, keyed by the order ID. Test orders and unpaid statuses are ignored. Orders already sent are remembered for good, because WooCommerce fires order updates for weeks. Ad consent comes from order attributes the storefront writes; an order without them counts as consent denied.
+- **The browser.** `/tag.js` gives the site `sst.track()`, which posts the event and returns its ID for the Meta pixel, so the browser and server copies match. Browser posts are accepted only from listed origins, only as web events, and at a per-IP rate. The client IP and browser come from the request, not from the page. Click IDs are stored in a first-party cookie only when ad storage is granted.
+- **Who may send.** Servers need a bearer token. An input with no secret set is off.
 - **CRM webhooks.** HubSpot (signature v3) and Salesforce (a Flow HTTP callout signed with HMAC) both map to one internal lead record. The server scores the lead, picks an owner by region and company size, and promotes a strong lead to MQL. A move to customer becomes an offline Purchase event, sent once.
 
 ## Run it
 
 ```bash
-npm install
-cp .env.example .env    # set the three secrets
-npm start               # mock platforms, port 3000
+cp .env.example .env    # set ADMIN_TOKEN and INGEST_TOKEN
+docker compose up -d --build
+curl localhost:3000/health
 ```
 
+Or without Docker: `npm install && npm start`.
+
 ```bash
-curl -X POST localhost:3000/events -H 'content-type: application/json' -d '{
+curl -X POST localhost:3000/events -H "authorization: Bearer $INGEST_TOKEN" -H 'content-type: application/json' -d '{
   "schema_version": 1, "event_id": "ord_1001", "event_name": "Purchase",
   "event_time": 1765700000, "source": "server",
   "user": { "email": "jane@example.com", "gclid": "Cj0K...", "ga_client_id": "555.666" },
@@ -30,13 +35,21 @@ curl -X POST localhost:3000/events -H 'content-type: application/json' -d '{
   "value": 49.5, "currency": "AUD" }'
 ```
 
-Endpoints: `POST /events` (one event or up to 100), `POST /crm/hubspot`, `POST /crm/salesforce`, `POST /replay` (needs `Authorization: Bearer <ADMIN_TOKEN>`).
+Endpoints: `POST /events` (up to 100 events from a server, 10 from a browser), `POST /shop/shopify`, `POST /shop/woo`, `POST /crm/hubspot`, `POST /crm/salesforce`, `GET /tag.js`, `GET /health`, and `POST /replay` (needs `Authorization: Bearer <ADMIN_TOKEN>`).
 
-By default the server talks to an in-process mock of the three platforms that checks request shapes and fails at configurable rates. `TRANSPORT=http` sends real requests with credentials from the environment, and it refuses to start without a Meta test event code.
+`SEND_MODE` decides where events go:
+
+- `mock` (the default): an in-process stand-in for the three platforms that checks request shapes and fails at configurable rates. Nothing leaves the server.
+- `test`: the real APIs, without counting anything. Meta files the events under Test events, Google Ads uploads run with `validateOnly`, and GA4 events go to the validation endpoint.
+- `live`: real conversions. It refuses to start while a Meta test code is set.
+
+In `test` and `live`, the server will not start until every credential for every destination in `DESTINATIONS` is set, and it names the missing ones. Google access tokens are refreshed from a refresh token as they expire.
+
+Setting it up for a client: [docs/install.md](docs/install.md), then [docs/go-live.md](docs/go-live.md).
 
 ## How it was checked
 
-`npm test` runs 55 unit and HTTP tests. `npm run validate -- 5000 1` pushes simulated traffic through the real pipeline: 5,000 purchases, about 65% reported by both the pixel and the server, 3% retried by the client, 2% malformed, and 15% without ad consent. The mock platforms fail at the rates in each row. This is the script's output, unedited:
+`npm test` runs 93 unit and HTTP tests. CI also builds the Docker image, starts it, sends an event and a signed Shopify order, restarts the container and checks that the same order is not sent again. `npm run validate -- 5000 1` pushes simulated traffic through the real pipeline: 5,000 purchases, about 65% reported by both the pixel and the server, 3% retried by the client, 2% malformed, and 15% without ad consent. The mock platforms fail at the rates in each row. This is the script's output, unedited:
 
 | scenario | copies received | extra copies before dedup | duplicates sent | malformed rejected | Meta delivered (after replay) | Google delivered (after replay) | GA4 delivered (after replay) | denied-consent events sent to ads | dead letters | after replay | raw email in any request |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -54,10 +67,12 @@ Reading it:
 ## What this does not show
 
 - The mock platforms accept anything with the right shape. They do not check field values the way Meta or Google do, and they do not tell you match rates. Those depend on the data a real site collects.
-- No real account was called for this README. The request formats follow the platforms' public documentation and are covered by tests, but documentation and APIs change.
+- No real account was called for this README, in any mode. The request formats follow the platforms' public documentation and are covered by tests, but documentation and APIs change.
 - The lead scoring weights and the routing table are examples. Real ones come from a sales team.
 - Salesforce sends no signature on its own; the HMAC header is a convention the Flow has to be set up to send.
-- There is no browser tag here, no tag manager container and no hosted deployment.
+- There is no Google Tag Manager template; the tag is a script include.
+- Consent and click IDs on shop orders depend on the storefront writing them at checkout. That part is the client's theme, not this server.
+- The rate limit is per server process and in memory.
 
 ## Layout
 
@@ -69,6 +84,10 @@ src/consent.ts       consent rules per destination
 src/destinations.ts  Meta CAPI, Google enhanced conversions, GA4 request builders
 src/delivery.ts      retries, idempotency keys, dead letters, replay
 src/crm.ts           HubSpot and Salesforce adapters, scoring, routing, offline conversions
+src/shop.ts          Shopify and WooCommerce orders
+src/tag.ts           the browser tag
+src/config.ts        settings, checked at start-up
+src/google-auth.ts   Google access token refresh
 src/server.ts        HTTP endpoints
 src/transport.ts     mock and HTTP transports
 scripts/validate.ts  the check above

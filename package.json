@@ -1,7 +1,7 @@
 {
   "name": "server-side-tracking",
-  "version": "0.1.0",
-  "description": "Server-side conversion tracking: one event schema, deduplication, hashing, consent, and delivery to Meta CAPI, Google enhanced conversions and GA4, plus HubSpot and Salesforce lead webhooks. Runs on sample data.",
+  "version": "0.2.0",
+  "description": "Server-side conversion tracking for one client: website, Shopify, WooCommerce and CRM events, deduplicated, hashed and consent-checked, sent to Meta CAPI, Google Ads and GA4.",
   "type": "module",
   "license": "MIT",
   "author": "Caleb Junwoo Park",
