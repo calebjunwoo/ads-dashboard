@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (2026-12-21)
+
+- The conversion tracking server is now part of this repository, in `tracking/`, with its history. It used to be the separate server-side-tracking repository.
+- Connections shows tracking status: the last 7 days per platform, the share blocked by consent, failures, and a button to send failed deliveries again.
+- `docker compose --profile tracking up -d` starts it next to the dashboard.
+
 ## 1.0.0 (2026-12-20)
 
 First release meant for real use by one company.

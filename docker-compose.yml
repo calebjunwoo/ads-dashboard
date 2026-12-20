@@ -1,4 +1,5 @@
 # One company's dashboard on one machine: Postgres, the app, a one-off migration, and the daily scheduler.
+# Add the conversion tracking server with: docker compose --profile tracking up -d
 # Put your values in .env next to this file (see docs/deploy-docker.md), then: docker compose up -d
 services:
   db:
@@ -33,6 +34,8 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://dashboard:${POSTGRES_PASSWORD}@db:5432/dashboard
+      TRACKING_URL: http://tracking:3000
+      TRACKING_ADMIN_TOKEN: ${TRACKING_ADMIN_TOKEN:-}
     ports:
       - "${APP_PORT:-3000}:3000"
     depends_on:
@@ -55,5 +58,22 @@ services:
       app:
         condition: service_healthy
 
+  tracking:
+    build: ./tracking
+    profiles: ["tracking"]
+    restart: unless-stopped
+    env_file:
+      - path: tracking/.env
+        required: false
+    environment:
+      PORT: "3000"
+      DATA_DIR: /data
+      ADMIN_TOKEN: ${TRACKING_ADMIN_TOKEN:-}
+    ports:
+      - "${TRACKING_PORT:-3001}:3000"
+    volumes:
+      - tracking-data:/data
+
 volumes:
   pgdata:
+  tracking-data:

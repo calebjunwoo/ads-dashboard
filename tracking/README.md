@@ -1,4 +1,6 @@
-# server-side-tracking
+# Conversion tracking server
+
+Part of [ads-dashboard](../README.md). It runs beside the dashboard (`docker compose --profile tracking up -d` from the repository root), which shows its delivery counts, or on its own.
 
 A small server that takes conversions from a website, a Shopify or WooCommerce store and a CRM, checks them, and sends them to Meta, Google Ads and GA4 in the format each one expects. One instance per client, on any machine with Docker.
 
@@ -18,13 +20,15 @@ A private version of this pipeline is in use across more than 50 client accounts
 
 ## Run it
 
+From the repository root, with the dashboard:
+
 ```bash
-cp .env.example .env    # set ADMIN_TOKEN and INGEST_TOKEN
-docker compose up -d --build
-curl localhost:3000/health
+cp tracking/.env.example tracking/.env   # set INGEST_TOKEN; TRACKING_ADMIN_TOKEN in the root .env becomes ADMIN_TOKEN
+docker compose --profile tracking up -d --build
+curl localhost:3001/health
 ```
 
-Or without Docker: `npm install && npm start`.
+On its own: `docker build -t tracking tracking && docker run -p 3000:3000 --env-file tracking/.env -v tracking-data:/data tracking`, or `npm install && npm start` in `tracking/`.
 
 ```bash
 curl -X POST localhost:3000/events -H "authorization: Bearer $INGEST_TOKEN" -H 'content-type: application/json' -d '{
@@ -49,7 +53,7 @@ Setting it up for a client: [docs/install.md](docs/install.md), then [docs/go-li
 
 ## How it was checked
 
-`npm test` runs 93 unit and HTTP tests. CI also builds the Docker image, starts it, sends an event and a signed Shopify order, restarts the container and checks that the same order is not sent again. `npm run validate -- 5000 1` pushes simulated traffic through the real pipeline: 5,000 purchases, about 65% reported by both the pixel and the server, 3% retried by the client, 2% malformed, and 15% without ad consent. The mock platforms fail at the rates in each row. This is the script's output, unedited:
+`npm test` runs 93 unit and HTTP tests. CI also starts it with the dashboard in Docker Compose, sends a signed Shopify order, restarts the container, checks that the same order is not sent again, and checks that the dashboard container can read its status. `npm run validate -- 5000 1` pushes simulated traffic through the real pipeline: 5,000 purchases, about 65% reported by both the pixel and the server, 3% retried by the client, 2% malformed, and 15% without ad consent. The mock platforms fail at the rates in each row. This is the script's output, unedited:
 
 | scenario | copies received | extra copies before dedup | duplicates sent | malformed rejected | Meta delivered (after replay) | Google delivered (after replay) | GA4 delivered (after replay) | denied-consent events sent to ads | dead letters | after replay | raw email in any request |
 |---|---|---|---|---|---|---|---|---|---|---|---|

@@ -23,6 +23,7 @@ import {
   verifyShopify,
   verifyWoo,
 } from "./shop.js";
+import type { StatsStore } from "./stats.js";
 import { TAG_JS } from "./tag.js";
 
 const MAX_BATCH = 100;
@@ -49,6 +50,9 @@ export class LeadStateStore {
 export type AppDeps = DeliveryDeps & {
   leads: LeadStateStore;
   sentOrders: SentOrderStore;
+  stats: StatsStore;
+  /** What /status reports about the setup. Never secrets. */
+  status?: { mode: string; destinations: string[] };
   /** Empty turns the endpoint off. */
   hubspotSecret: string;
   salesforceSecret: string;
@@ -110,6 +114,11 @@ function rateLimiter(limit: number, now: () => number) {
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
+  async function track(event: TrackingEvent, d: AppDeps) {
+    const report = await deliver(event, d);
+    d.stats.record(report, d.now());
+    return report;
+  }
   const allowBrowser = rateLimiter(deps.browserLimitPerMinute, deps.now);
   const origins = new Set(deps.allowedOrigins);
 
@@ -125,6 +134,27 @@ export function createApp(deps: AppDeps): Hono {
     c.header("content-type", "application/javascript; charset=utf-8");
     c.header("cache-control", "public, max-age=3600");
     return c.body(TAG_JS);
+  });
+
+  app.get("/status", (c) => {
+    if (!tokenMatches(c.req.header("authorization"), deps.adminToken)) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    const inputs = [
+      "server",
+      deps.shopifySecret && "shopify",
+      deps.wooSecret && "woo",
+      deps.hubspotSecret && "hubspot",
+      deps.salesforceSecret && "salesforce",
+      deps.allowedOrigins.length > 0 && "browser",
+    ].filter(Boolean);
+    return c.json({
+      mode: deps.status?.mode ?? "mock",
+      destinations: deps.status?.destinations ?? deps.config.enabled ?? ["meta", "google", "ga4"],
+      inputs,
+      deadLetters: deps.deadLetters.count(),
+      ...deps.stats.summary(),
+    });
   });
 
   app.get("/health", (c) => c.json({ ok: true, deadLetters: deps.deadLetters.count() }));
@@ -174,7 +204,7 @@ export function createApp(deps: AppDeps): Hono {
         if (ua) parsed.event.user.user_agent = ua;
         if (!ip) delete parsed.event.user.client_ip;
       }
-      const report = await deliver(parsed.event, deps);
+      const report = await track(parsed.event, deps);
       // Log ids and outcomes only; personal data never reaches the log.
       deps.log(
         JSON.stringify({
@@ -203,7 +233,7 @@ export function createApp(deps: AppDeps): Hono {
       Math.floor(deps.now() / 1000),
     );
     if (built.ok) {
-      const report = await deliver(built.event, deps);
+      const report = await track(built.event, deps);
       conversion = report.duplicate ? "duplicate" : "sent";
     }
     deps.leads.set(key, stage);
@@ -255,7 +285,7 @@ export function createApp(deps: AppDeps): Hono {
     if (!converted.ok) return { ignored: converted.reason };
     const event: TrackingEvent = converted.event;
     if (!deps.sentOrders.claim(shop, event.event_id)) return { duplicate: true };
-    const report = await deliver(event, deps);
+    const report = await track(event, deps);
     deps.log(
       JSON.stringify({
         shop,

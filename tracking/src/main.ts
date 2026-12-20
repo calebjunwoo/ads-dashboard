@@ -5,6 +5,7 @@ import { DeadLetterStore } from "./delivery.js";
 import { createGoogleTokenProvider } from "./google-auth.js";
 import { createApp, LeadStateStore } from "./server.js";
 import { SentOrderStore } from "./shop.js";
+import { StatsStore } from "./stats.js";
 import { createHttpTransport, createMockTransport } from "./transport.js";
 
 const env = process.env;
@@ -34,6 +35,8 @@ const app = createApp({
   deadLetters: new DeadLetterStore(`${dir}/dead-letters.db`),
   leads: new LeadStateStore(`${dir}/leads.db`),
   sentOrders: new SentOrderStore(`${dir}/orders.db`),
+  stats: new StatsStore(`${dir}/stats.db`),
+  status: { mode: config.mode, destinations: config.destinations },
   config: config.destination,
   policy: { maxAttempts: 5, baseMs: 250, maxMs: 8000 },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

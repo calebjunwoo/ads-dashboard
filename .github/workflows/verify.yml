@@ -71,8 +71,15 @@ jobs:
             echo "NEXT_PUBLIC_APP_URL=http://localhost:3000"
             echo "ADS_TOKEN_ENCRYPTION_KEY=$(openssl rand -hex 32)"
             echo "CRON_SECRET=$(openssl rand -hex 24)"
+            echo "TRACKING_ADMIN_TOKEN=$(openssl rand -hex 16)"
           } > .env
-      - run: docker compose up -d --build
+          {
+            echo "INGEST_TOKEN=$(openssl rand -hex 16)"
+            echo "SHOPIFY_WEBHOOK_SECRET=$(openssl rand -hex 16)"
+            echo "MOCK_FAIL_RATE=0"
+            echo "MOCK_RATE_LIMIT_RATE=0"
+          } > tracking/.env
+      - run: docker compose --profile tracking up -d --build
       - name: Wait for the app to be healthy
         run: |
           for i in $(seq 1 60); do
@@ -93,8 +100,46 @@ jobs:
           curl -sS -H "authorization: Bearer $secret" http://localhost:3000/api/sync | grep -q "currency and time zone"
           docker compose logs scheduler | grep -q "Scheduler: sync at 19:17 UTC"
           docker compose run --rm migrate | grep -q "Database is up to date."
+      - name: Check the tracking server, and that the dashboard can reach it
+        run: |
+          set -e
+          set -a; . ./.env; . tracking/.env; set +a
+          for i in $(seq 1 30); do curl -fsS localhost:3001/health > /dev/null && break; sleep 2; done
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:3001/events -d '{}')
+          [ "$code" = 401 ]
+          body='{"id":42,"currency":"AUD","total_price":"10.00","processed_at":"2026-12-20T00:00:00Z"}'
+          sig=$(printf %s "$body" | openssl dgst -sha256 -hmac "$SHOPIFY_WEBHOOK_SECRET" -binary | base64)
+          send() { curl -fsS -X POST localhost:3001/shop/shopify -H 'x-shopify-topic: orders/paid' -H "x-shopify-hmac-sha256: $sig" -d "$body"; }
+          send | grep -q '"duplicate":false'
+          docker compose --profile tracking restart tracking
+          for i in $(seq 1 30); do curl -fsS localhost:3001/health > /dev/null && break; sleep 2; done
+          send | grep -q '"duplicate":true'
+          curl -fsS localhost:3001/tag.js | grep -q 'window.sst'
+          docker compose exec -T app wget -qO- --header "authorization: Bearer $TRACKING_ADMIN_TOKEN" http://tracking:3000/status | grep -q '"received":1'
       - if: always()
-        run: docker compose down -v
+        run: docker compose --profile tracking down -v
+  tracking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tracking
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: tracking/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run validate -- 1000 1
+      - run: npm run build
   dependency-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -104,6 +149,7 @@ jobs:
         with:
           node-version: 22
       - run: npm run security:audit
+      - run: npm --prefix tracking audit --audit-level=high
   source-security:
     runs-on: ubuntu-latest
     timeout-minutes: 10

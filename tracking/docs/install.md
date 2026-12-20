@@ -6,11 +6,16 @@ One tracking server per client. Expect half a day the first time, most of it in 
 
 Any machine with Docker and a disk that survives restarts: a small VM, Fly.io or Railway with a volume, or the client's own server.
 
+With the dashboard, from the repository root:
+
 ```bash
-cp .env.example .env     # set ADMIN_TOKEN and INGEST_TOKEN first
-docker compose up -d --build
-curl localhost:3000/health   # {"ok":true,"deadLetters":0}
+cp tracking/.env.example tracking/.env   # set INGEST_TOKEN
+# in the root .env: TRACKING_ADMIN_TOKEN=<16+ random characters>
+docker compose --profile tracking up -d --build
+curl localhost:3001/health   # {"ok":true,"deadLetters":0}
 ```
+
+The dashboard's Connections page then shows the tracking status. Without the dashboard, build `tracking/` on its own and set `ADMIN_TOKEN` in `tracking/.env`.
 
 Put it behind HTTPS on a subdomain of the client's site, for example `track.client.com`, and set `PUBLIC_URL` to that address. A subdomain of the site keeps the browser tag first-party. If a proxy or load balancer sits in front, set `TRUST_PROXY=true` so the client IP comes from `X-Forwarded-For`; leave it `false` otherwise, or a browser could put any address there.
 
