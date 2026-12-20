@@ -62,9 +62,9 @@ It needs at least 56 days of history; the first sync pulls 180.
 |---|---|---|---|---|---|---|
 | budget moved | 24 | 391 | 96% | 0 | 22 of 24 | 0.9 |
 
-An earlier version fitted one model of total store revenue on all campaigns at once, as [budget-optimizer](https://github.com/calebjunwoo/budget-optimizer) does with weekly data. On six months of daily data it could not tell six campaigns apart: 4 of 17 moves lost money and predictions ran five times too high. The per-campaign design above replaced it.
+An earlier version fitted one model of total store revenue on all campaigns at once, as the budget part of [growth-analytics](https://github.com/calebjunwoo/growth-analytics) does with weekly data. On six months of daily data it could not tell six campaigns apart: 4 of 17 moves lost money and predictions ran five times too high. The per-campaign design above replaced it.
 
-What this check does not cover: the sample's platforms over-credit every campaign by the same share, so calibrating to the store fixes it exactly. Real platforms credit some campaigns (retargeting, brand search) far more generously than others, which this planner cannot see. Before a large move, a geo or holdout test (see [incrementality-lab](https://github.com/calebjunwoo/incrementality-lab)) is the way to check it.
+What this check does not cover: the sample's platforms over-credit every campaign by the same share, so calibrating to the store fixes it exactly. Real platforms credit some campaigns (retargeting, brand search) far more generously than others, which this planner cannot see. Before a large move, a geo or holdout test (`growth experiment` in [growth-analytics](https://github.com/calebjunwoo/growth-analytics) designs and reads one) is the way to check it.
 
 ### Conversion tracking
 
