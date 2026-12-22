@@ -22,6 +22,8 @@ npm run dev
 
 `.env.example` documents every variable. Google needs a developer token and an OAuth client; Meta needs an app with `ads_read`. A live deployment also needs `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` set to the public origin, the OAuth redirect URIs registered for that origin, and `CRON_SECRET` for the daily sync.
 
+**Live demo:** [ads-dashboard-demo-gamma.vercel.app](https://ads-dashboard-demo-gamma.vercel.app), on sample data. It is this repository deployed with `DEMO_ONLY=1`, so every push to `main` updates it.
+
 To put it in front of a team, use one of the two guides: [Vercel with Neon or Supabase](docs/deploy-vercel.md), or [Docker Compose on your own server](docs/deploy-docker.md) (Postgres, the app, migrations and a daily scheduler in one file). [Upgrading](docs/upgrading.md) covers new versions.
 
 To look around without any account, run `npm run dev` and open `/demo`. It shows the overview on generated sample data and needs no database.
