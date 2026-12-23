@@ -5,7 +5,7 @@ test('sign-in page renders without browser exceptions', async ({ page }) => {
   page.on('pageerror', error => errors.push(error.message));
   const response = await page.goto('/');
   expect(response?.status()).toBe(200);
-  await expect(page.getByRole('heading', { name: 'Cross-channel ads dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ads dashboard' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in' }).last()).toBeVisible();
   expect(errors).toEqual([]);
 });
