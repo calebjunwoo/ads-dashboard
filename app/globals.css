@@ -358,12 +358,14 @@ td strong { font-weight: 650; }
   .page-title { font-size: 23px; }
   .week li { grid-template-columns: 1fr; gap: 2px; }
   .evidence, .funnel { min-width: 0; width: 100%; }
+  .funnel th { white-space: normal; }
   .bridge li { grid-template-columns: minmax(0, 1fr) 72px 64px; gap: 8px; }
   .evidence td:first-child { white-space: normal; }
   .evidence th, .evidence td { padding-right: 12px; }
   .search { min-width: 0; width: 100%; }
   .seg-label { display: none; }
-  .demo-bar .seg a { padding: 4px 8px; font-size: 12.5px; }
+  .demo-bar .seg { gap: 0; margin-left: -1px; }
+  .demo-bar .seg a { padding: 4px 7px; font-size: 12.5px; }
   .main-nav { flex: 0 0 100%; overflow-x: auto; }
   .main-nav a { flex: none; }
   .split-table .campaign-cell { min-width: 0; width: 132px; }

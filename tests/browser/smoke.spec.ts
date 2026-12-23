@@ -81,7 +81,8 @@ test('demo economics follows each kind of business to the money', async ({ page 
   await expect(page.getByRole('region', { name: /From trial to customer/ })).toContainText('Above target');
 });
 
-test('no page scrolls sideways and every menu entry can be reached', async ({ page }) => {
+test('no page scrolls sideways and every menu entry can be reached', async ({ page }, info) => {
+  if (info.project.name === 'mobile') await page.setViewportSize({ width: 360, height: 700 }); // the narrowest common phones
   for (const b of ['store', 'app', 'saas']) for (const path of ['', '/diagnosis', '/economics', '/planner']) {
     await page.goto(`/demo${path}?b=${b}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${path} ${b}`).toBeLessThanOrEqual(0);
