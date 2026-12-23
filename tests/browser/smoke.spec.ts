@@ -77,7 +77,7 @@ test('demo economics follows each kind of business to the money', async ({ page 
   await page.getByRole('link', { name: 'B2B SaaS' }).click();
   await expect(page.getByText(/brings the cheapest leads/)).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Cost per qualified' })).toBeVisible();
-  await page.getByRole('link', { name: 'Subscription app' }).click();
+  await page.getByRole('link', { name: 'B2C subscription app' }).click();
   await expect(page.getByRole('region', { name: /From trial to customer/ })).toContainText('Above target');
 });
 
