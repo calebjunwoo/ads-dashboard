@@ -10,7 +10,7 @@ export default async function DemoDiagnosisPage() {
   const data = await loadDiagnosis({ demo: true });
   return <main className="container">
     <AppHeader active="diagnosis" demo />
-    <div className="demo-banner" role="note">Sample data. Every number on this page is generated; no ad account is connected. The sample has a monthly budget of A$32,000.</div>
+    <p className="demo-banner" role="note"><strong>Sample data.</strong> Every number here is generated; no ad account is connected. The sample has a monthly budget of A$32,000.</p>
     {!data.needsSetup && <DiagnosisView data={data} />}
   </main>;
 }

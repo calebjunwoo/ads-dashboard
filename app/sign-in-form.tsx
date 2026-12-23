@@ -24,7 +24,7 @@ export default function SignInForm({ next = "/overview", note }: { next?: string
 
   return <main className="auth-center">
     <section className="card auth-card">
-      <h2>Cross-channel ads dashboard</h2>
+      <h2>Ads dashboard</h2>
       <p>{note ?? "Sign in to see this workspace's ad performance. Access to ad accounts is read-only."}</p>
       <div className="mode-switch" role="tablist">
         <button type="button" className={mode === "in" ? "active" : ""} onClick={() => setMode("in")}>Sign in</button>

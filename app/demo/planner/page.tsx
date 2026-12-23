@@ -10,7 +10,7 @@ export default async function DemoPlannerPage() {
   const data = await loadPlanner({ demo: true });
   return <main className="container">
     <AppHeader active="planner" demo />
-    <div className="demo-banner" role="note">Sample data. Every number on this page is generated; no ad account is connected.</div>
+    <p className="demo-banner" role="note"><strong>Sample data.</strong> Every number here is generated; no ad account is connected.</p>
     {!data.needsSetup && <PlannerView data={data} />}
   </main>;
 }

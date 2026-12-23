@@ -12,7 +12,7 @@ export default async function DemoPage({ searchParams }: { searchParams: Promise
   const [data, diagnosis] = await Promise.all([loadOverview(await searchParams, { demo: true }), loadDiagnosis({ demo: true })]);
   return <main className="container">
     <AppHeader active="overview" demo />
-    <div className="demo-banner" role="note">Sample data. Every number on this page is generated; no ad account is connected.</div>
+    <p className="demo-banner" role="note"><strong>Sample data.</strong> Every number here is generated; no ad account is connected.</p>
     {!data.needsSetup && <OverviewView data={data} basePath="/demo" findings={diagnosis.needsSetup ? [] : diagnosis.findings} diagnosisHref="/demo/diagnosis" />}
   </main>;
 }

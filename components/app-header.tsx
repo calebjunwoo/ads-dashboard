@@ -6,7 +6,8 @@ export default function AppHeader({ active, demo = false, role }: { active: Page
     : ([["overview", "/overview", "Overview"], ["diagnosis", "/diagnosis", "Diagnosis"], ["planner", "/planner", "Planner"], ["connections", "/dashboard", "Connections"]] as Array<[Page, string, string]>)
       .filter(([key]) => key !== "connections" || role !== "viewer");
   return <header className="topbar">
-    <a className="brand" href={demo ? "/demo" : "/overview"}><span className="brand-mark">A</span> Ads dashboard</a>
-    <nav className="main-nav" aria-label="Main">{links.map(([key, href, label]) => <a key={key} href={href} aria-current={active === key ? "page" : undefined}>{label}</a>)}{demo && <a className="button" href="/">Sign in</a>}</nav>
+    <a className="brand" href={demo ? "/demo" : "/overview"}>Ads dashboard</a>
+    <nav className="main-nav" aria-label="Main">{links.map(([key, href, label]) => <a key={key} href={href} aria-current={active === key ? "page" : undefined}>{label}</a>)}</nav>
+    {demo && <a className="button signin" href="/">Sign in</a>}
   </header>;
 }

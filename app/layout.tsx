@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/public-sans";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Cross-channel ads dashboard",
-  description: "Read-only Google Ads and Meta Ads performance, side by side, per signed-in user.",
+  title: "Ads dashboard",
+  description: "Google Ads and Meta against store revenue, what changed this week, and a budget split for next week.",
   robots: { index: false, follow: false },
 };
 
