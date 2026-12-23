@@ -14,6 +14,8 @@ Every check compares the last 7 complete days with the 28 days before them, on s
 | Budget pacing | Month-to-date spend projects more than 10% over or under the monthly budget | medium / high (over 30%) | Projected over- or underspend |
 | Tracking change | The ratio of platform-reported revenue to store revenue moved 35% or more | medium | — |
 
+A ROAS drop also says which part moved. ROAS is conversion rate × revenue per conversion ÷ cost per click, so the change is split into those three, one at a time in that order (cost per click first). The finding names the largest loss and anything that offset it, and its table adds the three measures. The overview's "Why ROAS moved" section uses the same split for the whole account. The order matters a little: done in another order, the three parts would come out slightly different, though they always add up to the full change.
+
 Thresholds live in `lib/diagnosis-core.mjs` (`DEFAULT_THRESHOLDS`). Findings are sorted by severity, then by size.
 
 What these rules cannot see yet: search impression share lost to budget or rank, Meta frequency, and campaign budgets themselves. The budget and creative findings say so and ask for a check in the platform before acting.

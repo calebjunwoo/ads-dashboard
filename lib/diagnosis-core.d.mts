@@ -1,5 +1,5 @@
 import type { MetricRow } from "./sync-core.mjs";
-export type Evidence = { label: string; recent: number; baseline: number | null; format: "money" | "number" | "x" | "pct"; baselineLabel?: string };
+export type Evidence = { label: string; recent: number; baseline: number | null; format: "money" | "money2" | "number" | "x" | "pct"; baselineLabel?: string };
 export type Finding = {
   id: string; rule: "efficiency_drop" | "no_conversions" | "ctr_decline" | "budget_limited" | "pacing" | "tracking_gap";
   severity: "high" | "medium" | "low"; provider: "google" | "meta" | null; accountId: string | null; campaignId: string | null; campaignName: string | null;

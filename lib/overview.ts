@@ -1,6 +1,6 @@
 import { pool } from "@/lib/db";
 import { ratesBetween } from "@/lib/metrics-store.mjs";
-import { campaignTable, compare, dailySeries, demoRows, demoStoreRows, previousPeriod, summarize } from "@/lib/overview-core.mjs";
+import { campaignTable, channelMix, compare, dailySeries, demoRows, demoStoreRows, previousPeriod, roasBridge, summarize } from "@/lib/overview-core.mjs";
 import { blend, combineStoreDays, convertMetricRows, makeConverter, type CombinedDay } from "@/lib/store-core.mjs";
 import type { MetricRow } from "@/lib/sync-core.mjs";
 import { todayIn } from "@/lib/sync-core.mjs";
@@ -97,7 +97,6 @@ export async function loadOverview(params: { days?: string; start?: string; end?
   const storeBefore = combineStoreDays(storePrevious, settings.currency, convertStore).days;
   const totals = summarize(current);
   const prevTotals = summarize(previous);
-  const byProvider = (p: string, rows: MetricRow[]) => summarize(rows.filter(r => r.provider === p));
   const storeTotals = sumStore(storeNow);
   const storeBlend = blend(totals, storeTotals);
   const storeBlendPrev = blend(prevTotals, sumStore(storeBefore));
@@ -109,8 +108,11 @@ export async function loadOverview(params: { days?: string; start?: string; end?
     range,
     previousRange: prev,
     totals,
+    previousTotals: prevTotals,
     change: compare(totals, prevTotals),
-    channels: (["google", "meta"] as const).map(p => ({ provider: p, ...byProvider(p, current), change: compare(byProvider(p, current), byProvider(p, previous)) })),
+    bridge: roasBridge(totals, prevTotals),
+    channels: channelMix(current, previous).map(c => ({ ...c, change: compare({ spend: c.spend, cpm: c.cpm, cpc: c.cpc, cpa: c.cpa, roas: c.roas, conversions: c.conversions, ctr: c.ctr, cvr: c.cvr },
+      c.previous ? { spend: c.previous.spend, cpm: c.previous.impressions ? (c.previous.spend / c.previous.impressions) * 1000 : null, cpc: c.previous.cpc, cpa: c.previous.cpa, roas: c.previous.roas, conversions: c.previous.conversions, ctr: c.previous.ctr, cvr: c.previous.cvr } : {}) })),
     series: dailySeries(current, range.startDate, range.endDate).map(d => ({ ...d, storeRevenue: storeByDate.get(d.date)?.revenue ?? null })),
     campaigns: campaignTable(current, previous, range.startDate, range.endDate),
     store: storeNow.length ? {

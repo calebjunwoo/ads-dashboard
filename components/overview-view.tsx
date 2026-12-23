@@ -26,6 +26,62 @@ function formatters(currency: string) {
   };
 }
 
+const BRIDGE_LABEL = { cpc: "Cost per click", cvr: "Conversion rate", rpc: "Revenue per conversion" } as const;
+
+/** How ROAS got from last period to this one: the change split into cost per click, conversion rate and revenue per conversion. */
+function RoasBridge({ bridge, f }: { bridge: NonNullable<Ready["bridge"]>; f: ReturnType<typeof formatters> }) {
+  const show = (key: keyof typeof BRIDGE_LABEL, v: number) => (key === "cvr" ? f.pct(v) : f.money2(v));
+  const largest = Math.max(...bridge.steps.map(s => Math.abs(s.effect)), 1e-9);
+  const signed = (v: number) => (Math.abs(v) < 0.005 ? "0.00×" : `${v > 0 ? "+" : "\u2212"}${Math.abs(v).toFixed(2)}×`);
+  return <>
+    <p className="bridge-line">ROAS went from <strong>{f.x(bridge.from)}</strong> to <strong>{f.x(bridge.to)}</strong> ({signed(bridge.to - bridge.from)}).</p>
+    <ul className="bridge" aria-label="Effect of each measure on ROAS">{bridge.steps.map(s => <li key={s.key}>
+      <span className="bridge-what">{BRIDGE_LABEL[s.key]}<small>{show(s.key, s.from)} → {show(s.key, s.to)}</small></span>
+      <span className={`effect-bar ${s.effect < 0 ? "down" : "up"}`} aria-hidden="true"><i style={{ width: `${(Math.abs(s.effect) / largest) * 50}%` }} /></span>
+      <span className={`delta ${Math.abs(s.effect) < 0.005 ? "flat" : s.effect < 0 ? "down" : "up"}`}>{signed(s.effect)}</span>
+    </li>)}</ul>
+    <p className="muted bridge-note">Worked out in this order: cost per click first, then conversion rate, then revenue per conversion. The three add up to the whole change; another order would share it out a little differently.</p>
+  </>;
+}
+
+/** Impressions to clicks to conversions, with the rate at each step against the previous period. */
+function Funnel({ now, before, f }: { now: Summary; before: Summary; f: ReturnType<typeof formatters> }) {
+  const steps = [
+    { label: "Impressions", value: now.impressions, prev: before.impressions, rate: null, prevRate: null, rateLabel: "" },
+    { label: "Clicks", value: now.clicks, prev: before.clicks, rate: now.ctr, prevRate: before.ctr, rateLabel: "CTR" },
+    { label: "Conversions", value: now.conversions, prev: before.conversions, rate: now.cvr, prevRate: before.cvr, rateLabel: "conv. rate" },
+  ];
+  const change = (a: number | null, b: number | null) => (a == null || b == null || b === 0 ? null : a / b - 1);
+  return <table className="funnel">
+    <thead><tr><th scope="col">Step</th><th scope="col">This period</th><th scope="col">Rate from the step before</th></tr></thead>
+    <tbody>{steps.map(s => <tr key={s.label}>
+      <th scope="row">{s.label}</th>
+      <td>{f.num(s.value)}<span className="delta flat">was {f.num(s.prev)}</span></td>
+      <td>{s.rate == null ? "" : <>{f.pct(s.rate)} <span className="muted">{s.rateLabel}</span><span className="delta flat">was {f.pct(s.prevRate)}</span><Delta value={change(s.rate, s.prevRate)} /></>}</td>
+    </tr>)}</tbody>
+  </table>;
+}
+
+/** Each platform on one line: share of spend and the efficiency measures, against the previous period. */
+function PlatformTable({ rows, f }: { rows: Ready["channels"]; f: ReturnType<typeof formatters> }) {
+  const points = (v: number | null) => (v == null ? null : Math.abs(v) < 0.0005 ? "no change" : `${v > 0 ? "+" : "\u2212"}${Math.abs(v * 100).toFixed(1)} pts`);
+  return <div className="table-scroll"><table className="platform-table">
+    <thead><tr><th scope="col">Platform</th><th scope="col">Spend</th><th scope="col">Share of spend</th><th scope="col">CPM</th><th scope="col">CPC</th><th scope="col">CPA</th><th scope="col">ROAS</th><th scope="col">Conv.</th><th scope="col">CTR</th><th scope="col">Conv. rate</th></tr></thead>
+    <tbody>{rows.map(c => <tr key={c.provider}>
+      <th scope="row"><span className="campaign-cell"><Platform provider={c.provider} />{NAMES[c.provider]}</span></th>
+      <td>{f.money(c.spend)}<Delta value={c.change.spend} neutral /></td>
+      <td>{Math.round(c.share * 100)}%{points(c.shareChange) && <span className="delta flat">{points(c.shareChange)}</span>}</td>
+      <td>{f.money2(c.cpm)}<Delta value={c.change.cpm} lowerIsBetter /></td>
+      <td>{f.money2(c.cpc)}<Delta value={c.change.cpc} lowerIsBetter /></td>
+      <td>{f.money2(c.cpa)}<Delta value={c.change.cpa} lowerIsBetter /></td>
+      <td>{f.x(c.roas)}{c.previous && <span className="delta flat">was {f.x(c.previous.roas)}</span>}</td>
+      <td>{f.num(c.conversions)}<Delta value={c.change.conversions} /></td>
+      <td>{f.pct(c.ctr)}<Delta value={c.change.ctr} /></td>
+      <td>{f.pct(c.cvr)}<Delta value={c.change.cvr} /></td>
+    </tr>)}</tbody>
+  </table></div>;
+}
+
 const dateLabel = (d: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) =>
   new Date(`${d}T00:00:00Z`).toLocaleDateString("en", { ...opts, timeZone: "UTC" });
 
@@ -116,7 +172,6 @@ function CampaignTable({ rows, f }: { rows: CampaignRow[]; f: ReturnType<typeof 
 export default function OverviewView({ data, basePath, findings = [], diagnosisHref }: { data: Ready; basePath: string; findings?: Finding[]; diagnosisHref?: string }) {
   const f = formatters(data.settings.currency);
   const t: Summary = data.totals;
-  const share = (p: Provider) => (t.spend ? (data.channels.find(c => c.provider === p)?.spend ?? 0) / t.spend : 0);
   const rangeText = `${dateLabel(data.range.startDate, { day: "numeric", month: "short", year: "numeric" })} – ${dateLabel(data.range.endDate, { day: "numeric", month: "short", year: "numeric" })}`;
   const top = findings.slice(0, 3);
   return <>
@@ -151,19 +206,10 @@ export default function OverviewView({ data, basePath, findings = [], diagnosisH
         </dl>
         {data.store.claimRatio != null && data.store.claimRatio > 1.2 && <p className="claim-note">Google and Meta together report {f.x(data.store.claimRatio)} the revenue the store took. Both count the same sale when a buyer saw ads on each, and view-through conversions add more. Judge total efficiency on MER; use platform ROAS to compare campaigns within one platform.</p>}
       </Row> : !data.demo && <p className="connect-hint"><strong>Add your store to see real revenue next to these numbers.</strong> <span className="muted">Connect Shopify or GA4 under Connections.</span></p>}
+      {data.bridge && <Row id="bridge-title" label="Why ROAS moved" note="Against the previous period"><RoasBridge bridge={data.bridge} f={f} /></Row>}
+      <Row id="funnel-title" label="Impressions to conversions"><Funnel now={t} before={data.previousTotals} f={f} /></Row>
       <Row id="trend-title" label="Day by day"><TrendChart series={data.series} f={f} /></Row>
-      <Row id="platforms-title" label="By platform">
-        <div className="platforms">{data.channels.map(c => <div key={c.provider} className="platform">
-          <h3><Platform provider={c.provider} />{NAMES[c.provider]}<span className="share">{Math.round(share(c.provider) * 100)}% of spend</span></h3>
-          <div className="share-bar"><i className={c.provider} style={{ width: `${share(c.provider) * 100}%` }} /></div>
-          <dl className="figures">
-            <Figure label="Spend" value={f.money(c.spend)}><Delta value={c.change.spend} neutral /></Figure>
-            <Figure label="ROAS" value={f.x(c.roas)}><Delta value={c.change.roas} /></Figure>
-            <Figure label="Cost per conv." value={f.money2(c.cpa)}><Delta value={c.change.cpa} lowerIsBetter /></Figure>
-            <Figure label="Conversions" value={f.num(c.conversions)}><Delta value={c.change.conversions} /></Figure>
-          </dl>
-        </div>)}</div>
-      </Row>
+      <Row id="platforms-title" label="By platform"><PlatformTable rows={data.channels} f={f} /></Row>
       <CampaignTable rows={data.campaigns} f={f} />
       <p className="footer-note">Revenue and conversions are as each platform reports them. Meta counts purchases (leads when a campaign has no purchases); Google counts the account&apos;s primary conversions. Both platforms can claim the same sale, so their totals can exceed real orders. MER uses the store&apos;s own revenue, so it does not double count.</p>
     </>}

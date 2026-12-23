@@ -24,7 +24,16 @@ test('demo overview shows sample data and filters campaigns', async ({ page }) =
   const store = page.getByRole('region', { name: 'What the store recorded' });
   await expect(store.getByText(/^MER/)).toBeVisible();
   await expect(store.getByText(/report .* the revenue the store took/)).toBeVisible();
-  const rows = page.locator('tbody tr');
+  const bridge = page.getByRole('region', { name: /Why ROAS moved/ });
+  await expect(bridge.getByText(/^ROAS went from/)).toBeVisible();
+  await expect(bridge.getByRole('listitem')).toHaveCount(3);
+  await expect(bridge.getByRole('listitem').filter({ hasText: 'Conversion rate' })).toBeVisible();
+  const funnel = page.getByRole('region', { name: 'Impressions to conversions' });
+  await expect(funnel.getByRole('rowheader', { name: 'Clicks' })).toBeVisible();
+  const platforms = page.getByRole('region', { name: 'By platform' });
+  await expect(platforms.getByRole('columnheader', { name: 'Share of spend' })).toBeVisible();
+  await expect(platforms.locator('tbody tr')).toHaveCount(2);
+  const rows = page.getByRole('region', { name: /^Campaigns/ }).locator('tbody tr');
   await expect(rows).toHaveCount(8);
   await page.getByRole('button', { name: 'Meta Ads' }).click();
   await expect(rows).toHaveCount(4);
@@ -51,6 +60,8 @@ test('demo diagnosis lists findings with evidence and actions', async ({ page })
   await expect(page.getByText('UGC creative test · Q4').first()).toBeVisible();
   await expect(page.getByText('Possibly held back by its budget')).toBeVisible();
   await expect(findings.first().getByText('What to do.')).toBeVisible();
+  await expect(page.getByText(/Main cause: a lower conversion rate/)).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Revenue per conversion' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

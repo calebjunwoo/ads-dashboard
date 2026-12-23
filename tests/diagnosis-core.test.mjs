@@ -99,3 +99,20 @@ describe("money in the text", () => {
     assert.match(pacing.action, /A\$/);
   });
 });
+
+describe("ROAS drop explanation", () => {
+  it("names the part of the funnel that moved and shows CPC, conversion rate and revenue per conversion", () => {
+    // Conversion rate halves (3% → 1.5%) while clicks and order value hold.
+    const f = diagnose({ rows: days(35, i => (i < 7 ? { revenue: 150, conversions: 1.5 } : {})), endDate: END });
+    const drop = f.find(x => x.rule === "efficiency_drop");
+    assert.match(drop.detail, /conversion rate/i);
+    assert.deepEqual(drop.evidence.map(e => e.label).filter(l => /click|rate|per conversion/i.test(l)), ["Cost per click", "Conversion rate", "Revenue per conversion"]);
+  });
+
+  it("blames dearer clicks when the cost per click is what changed", () => {
+    // Spend rises with the same clicks, conversions and revenue: CPC 1.00 → 2.00.
+    const f = diagnose({ rows: days(35, i => (i < 7 ? { spend: 200 } : {})), endDate: END });
+    const drop = f.find(x => x.rule === "efficiency_drop");
+    assert.match(drop.detail, /cost per click/i);
+  });
+});

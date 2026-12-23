@@ -12,3 +12,7 @@ export function dailySeries(rows: MetricRow[], startDate: string, endDate: strin
 export function campaignTable(current: MetricRow[], previous: MetricRow[], startDate: string, endDate: string): CampaignRow[];
 export function demoRows(endDate: string, days?: number): MetricRow[];
 export function demoStoreRows(endDate: string, days?: number): Array<{ date: string; kind: "ga4" | "shopify"; sourceId: string; orders: number; revenue: number; sessions: number; currency: string }>;
+export type BridgeStep = { key: "cpc" | "cvr" | "rpc"; from: number; to: number; effect: number };
+export function roasBridge(current: Summary | null, previous: Summary | null): { from: number; to: number; steps: BridgeStep[] } | null;
+export type ChannelMixRow = Summary & { provider: "google" | "meta"; cpm: number | null; share: number; shareChange: number | null; previous: Summary | null };
+export function channelMix(current: MetricRow[], previous: MetricRow[]): ChannelMixRow[];

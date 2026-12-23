@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (2026-12-23)
+
+- Overview: "Why ROAS moved" splits the change in ROAS against the previous period into cost per click, conversion rate and revenue per conversion.
+- Overview: impressions to clicks to conversions, with the rate at each step against the previous period.
+- Overview: "By platform" is now one table with share of spend (and its change in points), CPM, CPC, CPA, ROAS, conversions, CTR and conversion rate.
+- Diagnosis: a ROAS drop names the part that caused it and what offset it, and its table shows cost per click, conversion rate and revenue per conversion.
+
 ## 1.1.0 (2026-12-21)
 
 - The conversion tracking server is now part of this repository, in `tracking/`, with its history. It used to be the separate server-side-tracking repository.

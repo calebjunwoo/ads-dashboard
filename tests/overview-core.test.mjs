@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { campaignTable, compare, dailySeries, demoRows, previousPeriod, summarize } from "../lib/overview-core.mjs";
+import { campaignTable, channelMix, compare, dailySeries, demoRows, previousPeriod, roasBridge, summarize } from "../lib/overview-core.mjs";
 
 const row = (date, provider, campaignId, spend, revenue, conversions = 1, clicks = 10, impressions = 100) =>
   ({ date, provider, accountId: "a", campaignId, campaignName: `C${campaignId}`, spend, revenue, conversions, clicks, impressions });
@@ -81,5 +81,51 @@ describe("demo store data", () => {
       const claimed = ads.filter(r => r.date === day.date).reduce((s, r) => s + r.revenue, 0);
       assert.ok(day.revenue < claimed && day.revenue > 0);
     }
+  });
+});
+
+describe("roasBridge", () => {
+  const s = (spend, revenue, conversions, clicks) => summarize([row("2026-12-01", "google", "1", spend, revenue, conversions, clicks, 1000)]);
+
+  it("splits the ROAS change into cost per click, conversion rate and revenue per conversion, adding up to the total", () => {
+    const b = roasBridge(s(120, 300, 3, 100), s(100, 400, 4, 100));
+    assert.equal(b.from, 4);
+    assert.equal(b.to, 2.5);
+    assert.deepEqual(b.steps.map(x => x.key), ["cpc", "cvr", "rpc"]);
+    const total = b.steps.reduce((t, x) => t + x.effect, 0);
+    assert.ok(Math.abs(total - (b.to - b.from)) < 1e-9);
+    // Clicks got dearer (1.00 → 1.20): ROAS 4 → 3.333, then conversion rate 4% → 3%: → 2.5, revenue per conversion unchanged.
+    assert.ok(Math.abs(b.steps[0].effect - (10 / 3 - 4)) < 1e-9);
+    assert.ok(Math.abs(b.steps[1].effect - (2.5 - 10 / 3)) < 1e-9);
+    assert.equal(b.steps[2].effect, 0);
+    assert.deepEqual([b.steps[0].from, b.steps[0].to], [1, 1.2]);
+  });
+
+  it("returns null when either period lacks clicks, conversions or revenue", () => {
+    assert.equal(roasBridge(s(100, 300, 3, 100), s(100, 0, 0, 100)), null);
+    assert.equal(roasBridge(s(100, 300, 3, 0), s(100, 400, 4, 100)), null);
+    assert.equal(roasBridge(s(100, 0, 3, 100), s(100, 400, 4, 100)), null);
+  });
+});
+
+describe("channelMix", () => {
+  it("gives each platform its share of spend, the change in share in points, and last period's figures", () => {
+    const cur = [row("2026-12-08", "google", "1", 300, 900, 9, 300, 30000), row("2026-12-08", "meta", "2", 100, 200, 4, 200, 10000)];
+    const prev = [row("2026-12-01", "google", "1", 200, 700, 7, 200, 20000), row("2026-12-01", "meta", "2", 200, 500, 5, 250, 25000)];
+    const mix = channelMix(cur, prev);
+    assert.deepEqual(mix.map(m => m.provider), ["google", "meta"]);
+    assert.equal(mix[0].share, 0.75);
+    assert.equal(mix[0].shareChange, 0.25);
+    assert.equal(mix[1].shareChange, -0.25);
+    assert.equal(mix[0].cpm, 10);
+    assert.equal(mix[0].previous.roas, 3.5);
+    assert.equal(mix[1].roas, 2);
+  });
+
+  it("leaves last period empty for a platform that did not run then, and skips platforms with no spend in either", () => {
+    const mix = channelMix([row("2026-12-08", "meta", "2", 100, 200)], []);
+    assert.deepEqual(mix.map(m => m.provider), ["meta"]);
+    assert.equal(mix[0].previous, null);
+    assert.equal(mix[0].shareChange, null);
   });
 });

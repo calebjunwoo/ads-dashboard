@@ -11,6 +11,7 @@ function fmt(currency: string) {
   return (e: Evidence, v: number | null) => {
     if (v == null) return "—";
     if (e.format === "money") return money.format(v);
+    if (e.format === "money2") return new Intl.NumberFormat("en", { style: "currency", currency, maximumFractionDigits: 2 }).format(v);
     if (e.format === "x") return `${v.toFixed(2)}×`;
     if (e.format === "pct") return `${(v * 100).toFixed(2)}%`;
     return new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(v);
