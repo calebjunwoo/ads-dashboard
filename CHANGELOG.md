@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0.0 (2026-12-24)
+
+Built around three kinds of business: online stores, subscription apps and B2B software.
+
+- **Economics page.** Break-even ROAS and margin after ads for a store. Cost per customer, payback and a likely range by campaign for trials and leads, from a CSV of what became of them. Only daily totals are stored.
+- **Late conversions.** Each sync records what it saw, and the app learns how fast conversions arrive. The overview shows where recent numbers are heading; the diagnosis no longer reports the usual gap of the last days as a drop. The daily sync now re-pulls 30 days instead of 7, which had been losing conversions that came later.
+- **Chance.** A drop becomes a finding only when it is unlikely to be luck at that volume, over 7, 14 or 28 days depending on the campaign. The rest is listed under "Too early to tell". On simulated accounts, steady campaigns wrongly flagged fell from 40% to 2%.
+- **Budget mix.** "Why ROAS moved" separates money moving between campaigns from changes inside them, and no longer depends on the order the parts are worked out in.
+- **Campaigns without revenue** are judged on cost per conversion everywhere, split into click cost and conversion rate. They show a dash for ROAS instead of 0.00×, and are left out of the account's ROAS.
+- **Conversions that stop** are noticed within days.
+- **Planner.** Budgets can be edited with the expected result updating as you type, a finding opens as a plan, leads are valued by the customers they become, and the next unit of spend is compared with break-even. Curves now go through zero spend: on the sample store the estimated return on the next dollar was 13% too low and is now within 1%.
+- Demo for all three businesses.
+
+Fixes:
+
+- Days still running when the sync ran are no longer counted as complete days.
+- A Meta shop campaign's lead events on days without a sale were counted as its conversions.
+- UTC can be chosen as the workspace time zone.
+
+Upgrading: run `npm run db:migrate`. ROAS and cost per conversion on the overview will change if the account has campaigns without revenue. Conversion delay is assumed at first and measured after about a month of daily syncs.
+
 ## 1.2.0 (2026-12-23)
 
 - Overview: "Why ROAS moved" splits the change in ROAS against the previous period into cost per click, conversion rate and revenue per conversion.

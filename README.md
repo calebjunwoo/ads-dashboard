@@ -1,8 +1,19 @@
 # Ads dashboard
 
-[![CI](https://github.com/calebjunwoo/cross-channel-ads-dashboard/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/calebjunwoo/cross-channel-ads-dashboard/actions/workflows/verify.yml)
+[![CI](https://github.com/calebjunwoo/ads-dashboard/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/calebjunwoo/ads-dashboard/actions/workflows/verify.yml)
 
-A self-hosted marketing dashboard for one company, with the conversion tracking that feeds it. It pulls Google Ads and Meta Ads through their official APIs, sets them against Shopify or GA4 revenue in one currency, flags what changed this week and why, and suggests a budget split with a range on the expected gain. A team signs in with roles; a summary goes out by email and Slack every Monday. It only reads from ad accounts. Nothing in the app can change a campaign, a budget or a bid.
+A self-hosted dashboard for the person who runs paid acquisition at one company: an online store, a subscription app or a B2B product. It pulls Google Ads and Meta Ads through their official APIs and answers four questions in order.
+
+1. **What happened?** Spend and results in one currency, next to what the store really took.
+2. **What changed, and is it real?** Findings that allow for late conversions and for luck, with the cause named.
+3. **Does it pay?** Break-even for a store; cost per customer, not per lead, for subscriptions and B2B.
+4. **What should I change?** A budget split to edit, with the expected result and its range, and an approval trail.
+
+It only reads from ad accounts. Nothing in the app can change a campaign, a budget or a bid. The repository also holds the conversion tracking server that feeds it.
+
+**[Live demo](https://ads-dashboard-demo-gamma.vercel.app)** on sample data, for an [online store](https://ads-dashboard-demo-gamma.vercel.app/demo), a [subscription app](https://ads-dashboard-demo-gamma.vercel.app/demo?b=app) and a [B2B SaaS company](https://ads-dashboard-demo-gamma.vercel.app/demo?b=saas).
+
+![Cost per customer by campaign for the sample B2B company: the cheapest leads come from the campaign that brings no customers](docs/images/economics-b2b.png)
 
 I use a version of this with client ad accounts in my consulting work. This repository contains no client data or credentials, and none are in its history.
 
@@ -22,13 +33,13 @@ npm run dev
 
 `.env.example` documents every variable. Google needs a developer token and an OAuth client; Meta needs an app with `ads_read`. A live deployment also needs `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` set to the public origin, the OAuth redirect URIs registered for that origin, and `CRON_SECRET` for the daily sync.
 
-**Live demo:** [ads-dashboard-demo-gamma.vercel.app](https://ads-dashboard-demo-gamma.vercel.app), on sample data. It is this repository deployed with `DEMO_ONLY=1`, so every push to `main` updates it.
+The live demo is this repository deployed with `DEMO_ONLY=1`, so every push to `main` updates it.
 
 To put it in front of a team, use one of the two guides: [Vercel with Neon or Supabase](docs/deploy-vercel.md), or [Docker Compose on your own server](docs/deploy-docker.md) (Postgres, the app, migrations and a daily scheduler in one file). [Upgrading](docs/upgrading.md) covers new versions.
 
 To look around without any account, run `npm run dev` and open `/demo`. It shows the overview on generated sample data and needs no database.
 
-After signing in: choose the workspace currency and time zone (every ISO 4217 currency and IANA time zone is available), connect Google Ads and Meta, and add the ad accounts to sync. A daily job (`/api/sync`, scheduled in `vercel.json`, or by the scheduler container under Docker) pulls 180 days on the first run and then re-pulls the last 7 days each time, because platforms keep revising conversions. The overview reads from Postgres, not from the ad APIs.
+After signing in: choose the workspace currency and time zone (every ISO 4217 currency and IANA time zone is available), connect Google Ads and Meta, and add the ad accounts to sync. A daily job (`/api/sync`, scheduled in `vercel.json`, or by the scheduler container under Docker) pulls 180 days on the first run and then re-pulls the last 30 days each time, because platforms keep adding conversions to past days. The overview reads from Postgres, not from the ad APIs.
 
 ### Store and analytics
 
@@ -41,32 +52,47 @@ The overview then shows store revenue, orders, MER (store revenue ÷ ad spend), 
 
 ### Diagnosis
 
-The Diagnosis page compares each campaign's last 7 days with the 28 before and lists what needs a look: ROAS or cost per conversion moving the wrong way, spend with no conversions, falling click-through on Meta, campaigns that look held back by their budget, monthly budget pacing, and a shift in how much revenue the platforms claim against the store. Each finding shows the numbers behind it, a rough size in money and a suggested action. The rules and thresholds are written out in `docs/diagnosis.md`; they point at where to look and do not prove a cause.
+The Diagnosis page lists what changed and what to do about it. Three things keep it from crying wolf:
+
+- **Late conversions.** Each sync records what every recent day looked like. From that the app learns how fast this account's conversions arrive, and does not mistake yesterday's gap for a drop.
+- **Luck.** A 40% fall on 12 conversions and on 1,200 are different things. A fall is reported when it is unlikely to be chance at that campaign's volume, with all campaigns tested together. The rest is listed under "Too early to tell".
+- **Mix.** When the account's ROAS falls because money moved to weaker campaigns, it says so, instead of blaming campaigns that held up.
+
+On 600 simulated accounts with known problems, judging by the size of a drop flagged 40% of the steady campaigns; the app flagged 2%. It also misses more real drops at low volume. [docs/diagnosis.md](docs/diagnosis.md) has the rules, the method and both sides of that trade.
+
+### Economics
+
+Enter what a sale earns once, and the page shows which campaigns pay for themselves. A store gets its margin after ads and break-even ROAS. A subscription or B2B company uploads a CSV of what became of its trials or leads and gets cost per customer and payback by campaign, with ranges that admit when there are too few customers to say. Names and emails in the file are dropped on arrival. See [docs/economics.md](docs/economics.md).
 
 ### Budget planner
 
-The Planner page suggests next week's daily budget for the largest campaigns that earn revenue (up to six), keeping the total the same and moving each campaign by at most 30%.
+The Planner suggests next week's daily budget for up to eight campaigns, keeping the total and moving each by at most 30%. Any budget can be edited to see what it should bring, and a finding can be opened as a plan ("Plan a 30% cut").
 
-- Each campaign gets its own response curve (carry-over plus diminishing returns), fitted on its own daily spend and the revenue its platform attributes to it. Platform revenue is then scaled to what the store actually recorded, and each curve is scaled to the campaign's last two weeks, so a worn-out campaign is judged on how it does now.
-- Campaigns whose spend never varied are kept where they are: the data cannot show what a different budget would do. Lead-generation campaigns without revenue are kept as they are too.
-- The expected change in weekly revenue comes with a 5th to 95th percentile range from refits on resampled residuals. If that range includes a loss, the planner recommends no move and says so.
-- A recommendation can be saved as proposed changes, approved or rejected, marked applied once someone has made it in Google Ads or Ads Manager, and exported as CSV. Each decision records who made it and when. The app never edits an ad account.
+- Each campaign gets its own response curve (carry-over plus diminishing returns), fitted on its own spend and results. For a store the result is revenue, scaled to what the store recorded. For trials and leads it is the margin of the customers they become, so budget does not chase cheap leads.
+- Campaigns whose spend barely varied are kept where they are: the data cannot show what a different budget would do, and a change to one is left out of the expected result rather than guessed.
+- The expected change comes with a 5th to 95th percentile range. If it includes a loss, the planner recommends no move.
+- The next unit of spend is compared with break-even, which shows when the total is the problem and not the split.
+- A split can be saved as proposed changes, approved or rejected, marked applied, and exported as CSV. Each decision records who made it and when.
 
 It needs at least 56 days of history; the first sync pulls 180.
 
-**How it was checked.** `node scripts/validate-planner.mjs` runs the planner on the sample data at 24 end dates and scores each recommendation against the curves the sample was generated from. The residual scale behind the range (3) was chosen on the first set of dates; the second set was not used to choose anything. Output, unedited:
+**How it was checked.** `node scripts/validate-planner.mjs` plans for the three sample businesses, on data with late conversions, and scores each plan against the curves the samples were generated from. Two separate sets of dates:
 
-| | plans | true weekly gain, median | share of the best possible gain, median | plans that lost money | true gain inside the predicted range | predicted ÷ true, median |
-|---|---|---|---|---|---|---|
-| budget moved | 24 | 390 | 97% | 0 | 23 of 24 | 0.8 |
+| Business | plans that moved budget | of those, lost money | true weekly gain, median | share of the best possible gain | true gain inside the range | predicted ÷ true, median | next-unit return, estimated ÷ true (middle half) |
+|---|---|---|---|---|---|---|---|
+| Online store | 24 of 24 | 0 | 551 AUD | 100% | 21 of 24 | 0.9 | 0.99 (0.94 to 1.06) |
+| Subscription app | 21 of 24 | 0 | 324 USD | 95% | 20 of 21 | 1.5 | 1.02 (0.84 to 1.25) |
+| B2B SaaS | 21 of 24 | 0 | 2565 GBP | 67% | 21 of 21 | 0.7 | 0.36 (0.24 to 0.64) |
 
-| | plans | true weekly gain, median | share of the best possible gain, median | plans that lost money | true gain inside the predicted range | predicted ÷ true, median |
-|---|---|---|---|---|---|---|
-| budget moved | 24 | 391 | 96% | 0 | 22 of 24 | 0.9 |
+| Business | plans that moved budget | of those, lost money | true weekly gain, median | share of the best possible gain | true gain inside the range | predicted ÷ true, median | next-unit return, estimated ÷ true (middle half) |
+|---|---|---|---|---|---|---|---|
+| Online store | 24 of 24 | 0 | 549 AUD | 99% | 24 of 24 | 1.0 | 1.01 (0.95 to 1.07) |
+| Subscription app | 23 of 24 | 0 | 319 USD | 93% | 19 of 23 | 1.4 | 1.03 (0.94 to 1.19) |
+| B2B SaaS | 18 of 24 | 0 | 2788 GBP | 73% | 18 of 18 | 1.1 | 0.86 (0.40 to 1.44) |
 
-An earlier version fitted one model of total store revenue on all campaigns at once, as the budget part of [growth-analytics](https://github.com/calebjunwoo/growth-analytics) does with weekly data. On six months of daily data it could not tell six campaigns apart: 4 of 17 moves lost money and predictions ran five times too high. The per-campaign design above replaced it.
+No plan that moved money lost any. B2B is the weakest: with one or two leads a day the value of a campaign's leads is uncertain, the return on the next pound is underestimated, and plans reach about two thirds of the possible gain.
 
-What this check does not cover: the sample's platforms over-credit every campaign by the same share, so calibrating to the store fixes it exactly. Real platforms credit some campaigns (retargeting, brand search) far more generously than others, which this planner cannot see. Before a large move, a geo or holdout test (`growth experiment` in [growth-analytics](https://github.com/calebjunwoo/growth-analytics) designs and reads one) is the way to check it.
+What this does not cover: the samples' platforms over-credit every campaign by the same share. Real platforms credit some (retargeting, brand search) more than others, and only a geo or holdout test shows that.
 
 ### Conversion tracking
 
@@ -103,8 +129,8 @@ Next.js (App Router) with TypeScript and PostgreSQL. Route handlers live in `app
 
 ## Verification
 
-- The tracking server has its own 96 tests in `tracking/`. 89 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table, the sample data, each diagnosis rule (including that it stays quiet on steady data and finds the problems planted in the sample), the planner (non-negative least squares, curve recovery, allocation under limits, refusing with too little history, keeping flat campaigns, the no-move rule, store calibration and recent-results scaling) the change approval order, roles and invites (first owner, invite only for its email, once, before expiry, never removing the last owner), and the weekly report (content order, escaping, Slack blocks, Monday in the workspace's time zone, ISO weeks), and the Docker scheduler's daily timing. Nine of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
-- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, the store comparison, the ROAS split, the funnel and the platform table, campaign filter, search and date range, the demo diagnosis and planner pages, and that `/planner` redirects anonymous visitors. With `E2E_DATABASE_URL` set (CI does), three more sign up real users against a migrated database: the first becomes owner and invites a viewer, a stranger who signs up is turned away and cannot use someone else's invite, and the viewer gets in read-only and cannot reuse the link.
+- The tracking server has its own 96 tests in `tracking/`. 162 Node tests cover token encryption and tamper detection, Google and Meta normalization (including account currency), OAuth state, the sync windows and error redaction for ad accounts and stores, currency and time zone validation, GA4 report parsing, Shopify daily grouping by local day after refunds, exchange-rate lookup (cross rates, weekend gaps, manual overrides), combining Shopify and GA4, period comparison, the campaign table, the sample data, each diagnosis rule, learning how fast conversions arrive, the statistical tests (against exact values, and that false alarms come as often as stated), the split of a return into its parts, customer value and payback, reading CSV exports without keeping personal data, the planner (non-negative least squares, curve recovery, allocation under limits, refusing with too little history, keeping flat campaigns, the no-move rule, store calibration, recent-results scaling, scoring an edited split) the change approval order, roles and invites (first owner, invite only for its email, once, before expiry, never removing the last owner), and the weekly report (content order, escaping, Slack blocks, Monday in the workspace's time zone, ISO weeks), and the Docker scheduler's daily timing. Eleven of them run against a real Postgres when `TEST_DATABASE_URL` is set (CI starts one).
+- Playwright tests on desktop and mobile check the sign-in page, that `/dashboard` and `/overview` redirect anonymous visitors, and the demo overview: sample-data label, KPIs, the store comparison, the split of ROAS into its parts, the funnel and the platform table, campaign filter, search and date range, the diagnosis, economics and planner pages for the sample businesses, that no page scrolls sideways, and that `/planner` redirects anonymous visitors. With `E2E_DATABASE_URL` set (CI does), five more use real accounts against a migrated database: the first becomes owner and invites a viewer, a stranger who signs up is turned away and cannot use someone else's invite, the viewer gets in read-only and cannot reuse the link, and the owner goes from synced data through business settings, a CSV upload and a finding to an approved budget change.
 - CI runs on every push and pull request: unit tests, production build, type check, the browser tests, a Docker Compose start-up (migrations applied, demo page served, cron route refuses without the secret, scheduler running, second migration a no-op), `npm audit`, a small Semgrep rule set and a gitleaks scan of the full Git history.
 
 ```bash
