@@ -10,6 +10,6 @@ export default async function DiagnosisPage() {
   const data = await loadDiagnosis();
   return <main className="container">
     <AppHeader active="diagnosis" role={role} />
-    {data.needsSetup ? <div className="card empty-state"><h1>Finish setup</h1><a className="button primary" href="/dashboard">Open setup</a></div> : <DiagnosisView data={data} />}
+    {data.needsSetup ? <div className="card empty-state"><h1>Finish setup</h1><a className="button primary" href="/dashboard">Open setup</a></div> : <DiagnosisView data={data} planHref={(unit, change) => `/planner?${new URLSearchParams({ unit, change: String(Math.round(change * 100)) })}`} />}
   </main>;
 }

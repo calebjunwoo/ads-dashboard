@@ -13,6 +13,6 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     <AppHeader active="overview" role={role} />
     {data.needsSetup
       ? <div className="card empty-state"><h1>Finish setup</h1><p className="muted">Choose this workspace&apos;s currency and time zone, then add ad accounts to sync.</p><a className="button primary" href="/dashboard">Open setup</a></div>
-      : <OverviewView data={data} basePath="/overview" findings={diagnosis.needsSetup ? [] : diagnosis.findings} diagnosisHref="/diagnosis" />}
+      : <OverviewView data={data} rangeHref={Object.fromEntries([7, 14, 30, 90].map(d => [d, `/overview?days=${d}`]))} findings={diagnosis.needsSetup ? [] : diagnosis.findings} diagnosisHref="/diagnosis" />}
   </main>;
 }

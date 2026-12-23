@@ -24,10 +24,14 @@ export async function composeReport() {
     currency: overview.settings.currency,
     appUrl: process.env.NEXT_PUBLIC_APP_URL || process.env.BETTER_AUTH_URL || "",
     range: overview.range,
-    totals: overview.totals,
+    goal: overview.goal,
+    noun: overview.noun,
+    totals: { ...overview.settled, spend: overview.spend },
     change: overview.change,
     store: overview.store,
     findings: diagnosis.findings,
+    watching: diagnosis.watching.length,
+    planUnit: planner.target === "customers" ? "margin" : "revenue",
     plan: plan.ok
       ? { ok: true, confident: plan.confident, gain: plan.gain, moves: plan.units.filter(u => Math.abs(u.recommended - u.current) >= 0.01 * u.current).map(u => ({ name: u.name, from: u.current, to: u.recommended })) }
       : plan,

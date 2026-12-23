@@ -23,8 +23,16 @@ describe("weekly report", () => {
     assert.ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), r.text);
     assert.match(r.text, /ROAS down 47% · UGC creative test/);
     assert.match(r.text, /Retargeting: A\$86 → A\$112 a day/);
-    assert.match(r.text, /\+A\$352 a week \(A\$187 to A\$489\)/);
+    assert.match(r.text, /\+A\$352 revenue a week \(A\$187 to A\$489\)/);
     assert.match(r.text, /https:\/\/ads\.acme\.example\/diagnosis/);
+  });
+  it("leaves ROAS out for a business that counts leads, and mentions what is still unclear", () => {
+    const r = buildReport({ ...input, goal: "conversions", noun: "lead", store: null, watching: 2, planUnit: "margin", totals: { ...input.totals, revenue: 0, roas: 0 } });
+    assert.equal(r.subject, "Acme Running ads, 7–13 Dec: spend A$7,000, leads down 2%");
+    assert.doesNotMatch(r.text, /ROAS \(|ROAS:|Revenue/);
+    assert.match(r.text, /Cost per lead: A\$29/);
+    assert.match(r.text, /2 more changed a lot on too few leads/);
+    assert.match(r.text, /A\$352 margin a week/);
   });
   it("escapes HTML and builds Slack blocks", () => {
     const r = buildReport({ ...input, findings: [{ severity: "high", title: "<script>", campaignName: "A & B", action: "x" }] });

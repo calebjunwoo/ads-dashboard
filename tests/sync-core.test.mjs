@@ -11,6 +11,7 @@ describe("instance settings", () => {
     assert.ok(listTimeZones().some(z => z.id === "Australia/Melbourne"));
   });
   it("accepts a valid pair and rejects unknown values", () => {
+    assert.equal(validateSettings({ currency: "GBP", timeZone: "UTC" }).timeZone, "UTC");
     assert.deepEqual(validateSettings({ currency: "krw", timeZone: "Asia/Seoul" }), { currency: "KRW", timeZone: "Asia/Seoul" });
     assert.throws(() => validateSettings({ currency: "XYZ", timeZone: "Asia/Seoul" }), /currency/);
     assert.throws(() => validateSettings({ currency: "USD", timeZone: "Mars/Base" }), /time zone/);
@@ -27,7 +28,7 @@ describe("sync window", () => {
     assert.deepEqual(syncWindow({ today: "2026-12-14" }), { startDate: "2026-06-18", endDate: "2026-12-14" });
   });
   it("re-pulls the last 7 days before the last successful sync", () => {
-    assert.deepEqual(syncWindow({ today: "2026-12-14", lastSuccessDate: "2026-12-13" }), { startDate: "2026-12-06", endDate: "2026-12-14" });
+    assert.deepEqual(syncWindow({ today: "2026-12-14", lastSuccessDate: "2026-12-13" }), { startDate: "2026-11-13", endDate: "2026-12-14" });
   });
   it("never asks for more than 180 days after a long gap", () => {
     assert.deepEqual(syncWindow({ today: "2026-12-14", lastSuccessDate: "2025-01-01" }), { startDate: "2026-06-18", endDate: "2026-12-14" });
@@ -72,7 +73,7 @@ describe("runSync", () => {
       accounts, store, today: "2026-12-14",
       fetchRows: async (account, range) => { asked.push([account.accountId, range.startDate]); return [{ date: "2026-12-14", campaign: "C", campaignId: "1", platform: "x", spend: 1, impressions: 1, clicks: 1, conversions: 0, revenue: 0 }]; },
     });
-    assert.deepEqual(asked, [["111", "2026-12-06"], ["222", "2026-06-18"]]);
+    assert.deepEqual(asked, [["111", "2026-11-13"], ["222", "2026-06-18"]]);
     assert.equal(store.saved.length, 2);
     assert.deepEqual(result.map(r => r.status), ["ok", "ok"]);
     assert.deepEqual(store.runs.map(r => [r.accountId, r.status, r.rows]), [["111", "ok", 1], ["222", "ok", 1]]);
@@ -96,7 +97,7 @@ describe("runSourceSync", () => {
     const result = await runSourceSync({
       sources: [{ userId: "u1", kind: "shopify", sourceId: "s.myshopify.com" }, { userId: "u1", kind: "ga4", sourceId: "123" }],
       today: "2026-12-14",
-      fetchDays: async (source, range) => { if (source.kind === "ga4") throw new Error("Bearer zzz bad"); assert.equal(range.startDate, "2026-12-06"); return [{ date: "2026-12-14", orders: 1, revenue: 9, sessions: 0, currency: "AUD" }]; },
+      fetchDays: async (source, range) => { if (source.kind === "ga4") throw new Error("Bearer zzz bad"); assert.equal(range.startDate, "2026-11-13"); return [{ date: "2026-12-14", orders: 1, revenue: 9, sessions: 0, currency: "AUD" }]; },
       store: {
         lastSuccessDate: async s => (s.kind === "shopify" ? "2026-12-13" : null),
         saveDays: async (source, days) => { saved.push([source.kind, days.length]); },

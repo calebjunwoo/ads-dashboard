@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { campaignTable, channelMix, compare, dailySeries, demoRows, previousPeriod, roasBridge, summarize } from "../lib/overview-core.mjs";
+import { campaignTable, channelMix, compare, dailySeries, previousPeriod, summarize } from "../lib/overview-core.mjs";
+import { DEMO_BUSINESSES, demoArrived, demoFinalRows, demoOutcomes, demoReportedRows, demoRows, demoSnapshots, demoStoreRows } from "../lib/demo-core.mjs";
 
 const row = (date, provider, campaignId, spend, revenue, conversions = 1, clicks = 10, impressions = 100) =>
   ({ date, provider, accountId: "a", campaignId, campaignName: `C${campaignId}`, spend, revenue, conversions, clicks, impressions });
@@ -72,8 +73,7 @@ describe("zero against zero", () => {
 });
 
 describe("demo store data", () => {
-  it("records less revenue than the platforms claim, every day", async () => {
-    const { demoStoreRows } = await import("../lib/overview-core.mjs");
+  it("records less revenue than the platforms claim, every day", () => {
     const ads = demoRows("2026-12-14", 30);
     const store = demoStoreRows("2026-12-14", 30);
     assert.equal(store.length, 60); // Shopify and GA4 per day
@@ -81,30 +81,6 @@ describe("demo store data", () => {
       const claimed = ads.filter(r => r.date === day.date).reduce((s, r) => s + r.revenue, 0);
       assert.ok(day.revenue < claimed && day.revenue > 0);
     }
-  });
-});
-
-describe("roasBridge", () => {
-  const s = (spend, revenue, conversions, clicks) => summarize([row("2026-12-01", "google", "1", spend, revenue, conversions, clicks, 1000)]);
-
-  it("splits the ROAS change into cost per click, conversion rate and revenue per conversion, adding up to the total", () => {
-    const b = roasBridge(s(120, 300, 3, 100), s(100, 400, 4, 100));
-    assert.equal(b.from, 4);
-    assert.equal(b.to, 2.5);
-    assert.deepEqual(b.steps.map(x => x.key), ["cpc", "cvr", "rpc"]);
-    const total = b.steps.reduce((t, x) => t + x.effect, 0);
-    assert.ok(Math.abs(total - (b.to - b.from)) < 1e-9);
-    // Clicks got dearer (1.00 → 1.20): ROAS 4 → 3.333, then conversion rate 4% → 3%: → 2.5, revenue per conversion unchanged.
-    assert.ok(Math.abs(b.steps[0].effect - (10 / 3 - 4)) < 1e-9);
-    assert.ok(Math.abs(b.steps[1].effect - (2.5 - 10 / 3)) < 1e-9);
-    assert.equal(b.steps[2].effect, 0);
-    assert.deepEqual([b.steps[0].from, b.steps[0].to], [1, 1.2]);
-  });
-
-  it("returns null when either period lacks clicks, conversions or revenue", () => {
-    assert.equal(roasBridge(s(100, 300, 3, 100), s(100, 0, 0, 100)), null);
-    assert.equal(roasBridge(s(100, 300, 3, 0), s(100, 400, 4, 100)), null);
-    assert.equal(roasBridge(s(100, 0, 3, 100), s(100, 400, 4, 100)), null);
   });
 });
 
@@ -128,4 +104,20 @@ describe("channelMix", () => {
     assert.equal(mix[0].previous, null);
     assert.equal(mix[0].shareChange, null);
   });
+});
+
+describe("the three demo businesses", () => {
+  for (const business of Object.keys(DEMO_BUSINESSES)) {
+    it(`${business}: reported numbers trail the final ones only on recent days, and snapshots agree`, () => {
+      const final = demoFinalRows(business, "2026-12-14", 90), seen = demoReportedRows(business, "2026-12-15", 90);
+      const total = (rows, from, to) => rows.filter(r => r.date >= from && r.date <= to).reduce((s, r) => s + r.conversions, 0);
+      assert.equal(total(seen, "2026-09-16", "2026-11-10"), total(final, "2026-09-16", "2026-11-10"));
+      assert.ok(total(seen, "2026-12-12", "2026-12-14") < total(final, "2026-12-12", "2026-12-14"));
+      assert.deepEqual(seen.map(r => r.spend), final.map(r => r.spend));
+      const snap = demoSnapshots(business, "2026-12-15", 90).find(s => s.observedOn === "2026-12-15" && s.date === "2026-12-14" && s.provider === "google");
+      const truth = final.filter(r => r.date === "2026-12-14" && r.provider === "google").reduce((s, r) => s + r.conversions, 0);
+      assert.ok(Math.abs(snap.conversions - truth * demoArrived(business, "google", 1)) < 1e-6);
+      for (const o of demoOutcomes(business, "2026-12-15", 90)) assert.ok(o.customers <= o.conversions && o.qualified <= o.conversions);
+    });
+  }
 });

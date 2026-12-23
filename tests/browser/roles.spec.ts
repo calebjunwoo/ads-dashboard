@@ -1,4 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import pg from 'pg';
+import { demoOutcomes, demoReportedRows, demoSnapshots } from '../../lib/demo-core.mjs';
+import { recordRun, saveMetrics } from '../../lib/metrics-store.mjs';
+import { todayIn } from '../../lib/sync-core.mjs';
 
 // Runs only against a real, freshly migrated database (CI sets E2E_DATABASE_URL).
 test.skip(!process.env.E2E_DATABASE_URL, 'needs E2E_DATABASE_URL');
@@ -53,4 +57,76 @@ test('the invited viewer gets in, read-only', async ({ page }) => {
   expect((await page.request.post('/api/members', { data: { email: 'x@y.z', role: 'editor' } })).status()).toBe(403);
   await page.goto(path);
   await expect(page.getByText(/already been used/)).toBeVisible();
+});
+
+test('from synced data to an approved budget change, for a business that sells through leads', async ({ page }) => {
+  // What a few weeks of daily syncs would have stored, then everything else through the app itself.
+  const pool = new pg.Pool({ connectionString: process.env.E2E_DATABASE_URL, max: 2 });
+  // The sample for a fixed date, moved so that it ends today; the server reads the real clock.
+  const asOf = '2026-12-23', today = todayIn('UTC'), offset = Date.parse(today) - Date.parse(asOf);
+  const move = (d: string) => new Date(Date.parse(d) + offset).toISOString().slice(0, 10);
+  const { rows: [{ id }] } = await pool.query('SELECT id FROM "user" WHERE email = $1', [owner.email]);
+  for (const provider of ['google', 'meta'] as const) {
+    await pool.query("INSERT INTO ad_accounts (user_id, provider, account_id, name, currency) VALUES ($1, $2, $3, 'Sample', 'GBP') ON CONFLICT DO NOTHING", [id, provider, `demo-${provider}`]);
+    await recordRun(pool, { userId: id, provider, accountId: `demo-${provider}`, status: 'ok', startDate: today, endDate: today, rows: 1, error: null });
+  }
+  await saveMetrics(pool, demoReportedRows('saas', asOf).map(r => ({ ...r, date: move(r.date) })));
+  for (const s of demoSnapshots('saas', asOf)) await pool.query('INSERT INTO conversion_snapshots (provider, account_id, date, observed_on, conversions, revenue) VALUES ($1, $2, $3, $4, $5, $6)', [s.provider, s.accountId, move(s.date), move(s.observedOn), s.conversions, s.revenue]);
+  await pool.end();
+
+  await page.goto('/');
+  await page.getByLabel(/email/i).fill(owner.email);
+  await page.getByLabel(/password/i).fill(owner.password);
+  await page.locator('form').getByRole('button', { name: /sign in/i }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  expect((await page.request.put('/api/settings', { data: { currency: 'GBP', timeZone: 'UTC' } })).ok()).toBeTruthy();
+
+  // Without a business type the planner has nothing to value leads by, and Economics asks for it.
+  await page.goto('/economics');
+  await expect(page.getByRole('heading', { name: 'What does a sale earn you?' })).toBeVisible();
+  await page.goto('/dashboard');
+  await page.getByLabel('Business type').selectOption('b2b');
+  await page.getByLabel('Gross margin, %').fill('82');
+  await page.getByLabel(/Monthly revenue per customer/).fill('420');
+  await page.getByLabel('Customers lost each month, %').fill('1.5');
+  await page.getByLabel('Days until a lead becomes a customer').fill('60');
+  const panel = page.locator('#economics');
+  await panel.getByRole('button', { name: 'Save' }).click();
+  await expect(panel.getByText('Nothing uploaded yet.')).toBeVisible();
+
+  const csv = ['Created,Campaign,Contact,Leads,Qualified,Customers', ...demoOutcomes('saas', asOf).map(o => `${move(o.date)},${o.campaign},someone@example.com,${o.conversions},${o.qualified},${o.customers}`), 'yesterday,Brand Search,x,1,0,0'].join('\n');
+  await panel.locator('input[type=file]').setInputFiles({ name: 'leads.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await expect(panel.getByRole('status')).toContainText(/Skipped 1 line.*Columns not stored: Contact/);
+
+  await page.goto('/overview');
+  await expect(page.getByLabel('Key figures').getByText('Cost per lead')).toBeVisible();
+  await expect(page.getByText(/judging by how earlier days filled in/)).toBeVisible();
+  await page.goto('/economics');
+  await expect(page.getByText(/brings the cheapest leads/)).toBeVisible();
+
+  await page.goto('/diagnosis');
+  const quality = page.locator('.finding').filter({ hasText: 'Cheap leads that rarely become customers' });
+  await expect(quality).toContainText('Payroll guide');
+  await quality.getByRole('link', { name: 'Plan a 30% cut' }).click();
+  await expect(page.getByText(/From the diagnosis: Lead form/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save as proposed changes' }).click();
+  await expect(page.getByText(/Saved \d+ proposed change/)).toBeVisible();
+  const change = page.locator('tr').filter({ hasText: 'proposed' }).filter({ hasText: 'Payroll guide' });
+  await change.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.locator('tr').filter({ hasText: 'approved' }).filter({ hasText: 'Payroll guide' })).toBeVisible();
+
+  // Amounts are checked on the server, whatever the browser sends.
+  expect((await page.request.post('/api/changes', { data: { amounts: { 'meta:demo-meta:t1': 1e6 } } })).status()).toBe(400);
+  expect((await page.request.post('/api/changes', { data: { amounts: { 'meta:other:1': 5 } } })).status()).toBe(400);
+});
+
+test('a viewer cannot upload results or change what a sale earns', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel(/email/i).fill(viewer.email);
+  await page.getByLabel(/password/i).fill(viewer.password);
+  await page.locator('form').getByRole('button', { name: /sign in/i }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  expect((await page.request.post('/api/outcomes', { data: 'date,campaign,customers\n2026-12-01,A,1', headers: { 'Content-Type': 'text/csv' } })).status()).toBe(403);
+  expect((await page.request.put('/api/economics', { data: { model: 'store', grossMargin: 50 } })).status()).toBe(403);
+  expect((await page.request.post('/api/changes', { data: {} })).status()).toBe(403);
 });

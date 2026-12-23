@@ -1,16 +1,20 @@
 import { timingSafeEqual } from "node:crypto";
 import { fetchReport } from "@/lib/ad-platforms";
 import { pool } from "@/lib/db";
-import { lastSuccessDate, recordRun, saveMetrics, saveRates, saveStoreDays } from "@/lib/metrics-store.mjs";
+import type { Economics } from "@/lib/economics-core.mjs";
+import { lastSuccessDate, recordRun, saveMetrics, saveRates, saveSnapshots, saveStoreDays } from "@/lib/metrics-store.mjs";
 import { fetchEcbRates, fetchGa4Days, fetchShopifyDays } from "@/lib/store-sources";
 import { redact, runSourceSync, runSync, syncWindow, todayIn, type Source, type SyncAccount } from "@/lib/sync-core.mjs";
 
 export async function instanceSettings() {
-  const { rows } = await pool.query<{ currency: string; time_zone: string; monthly_budget: string | null; min_spend: string | null }>(
-    "SELECT currency, time_zone, monthly_budget, min_spend FROM instance_settings WHERE id",
-  );
+  const { rows } = await pool.query<Record<string, string | null> & { currency: string; time_zone: string }>("SELECT * FROM instance_settings WHERE id");
   const r = rows[0];
-  return r ? { currency: r.currency, timeZone: r.time_zone, monthlyBudget: r.monthly_budget == null ? null : Number(r.monthly_budget), minSpend: r.min_spend == null ? null : Number(r.min_spend) } : null;
+  const number = (v: string | null) => (v == null ? null : Number(v));
+  const economics: Economics | null = r?.business_model && r.gross_margin ? {
+    model: r.business_model as Economics["model"], grossMargin: Number(r.gross_margin), monthlyRevenue: number(r.monthly_revenue), monthlyChurn: number(r.monthly_churn),
+    horizonMonths: number(r.horizon_months), paybackMonths: number(r.payback_months), qualifyDays: number(r.qualify_days), customerDays: number(r.customer_days),
+  } : null;
+  return r ? { economics, currency: r.currency, timeZone: r.time_zone, monthlyBudget: r.monthly_budget == null ? null : Number(r.monthly_budget), minSpend: r.min_spend == null ? null : Number(r.min_spend) } : null;
 }
 
 export async function enabledAccounts(): Promise<SyncAccount[]> {
@@ -44,6 +48,7 @@ export async function syncAll(now = new Date()) {
     store: {
       lastSuccessDate: account => lastSuccessDate(pool, account),
       saveMetrics: rows => saveMetrics(pool, rows),
+      saveSnapshots: (rows, account, observedOn) => saveSnapshots(pool, rows, account, observedOn),
       recordRun: run => recordRun(pool, run),
     },
   });

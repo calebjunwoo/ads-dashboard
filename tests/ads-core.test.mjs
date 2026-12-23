@@ -71,3 +71,12 @@ describe("account currency", () => {
     assert.equal(normalizeMeta([{ date_start: "2026-12-01", account_currency: "KRW" }])[0].currency, "KRW");
   });
 });
+
+describe("Meta conversions", () => {
+  it("counts purchases or leads per campaign, never a mix of the two", async () => {
+    const { normalizeMeta } = await import("../lib/ads-core.mjs");
+    const row = (campaign_id, date_start, actions) => ({ campaign_id, campaign_name: campaign_id, date_start, spend: "1", actions: Object.entries(actions).map(([action_type, value]) => ({ action_type, value: String(value) })) });
+    const out = normalizeMeta([row("shop", "2026-12-01", { purchase: 2, lead: 7 }), row("shop", "2026-12-02", { lead: 5 }), row("form", "2026-12-01", { lead: 4 })]);
+    assert.deepEqual(out.map(r => r.conversions), [2, 0, 4]);
+  });
+});

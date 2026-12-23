@@ -1,0 +1,14 @@
+import type { Economics, OutcomeRow } from "./economics-core.mjs";
+import type { Snapshot } from "./maturity-core.mjs";
+import type { MetricRow } from "./sync-core.mjs";
+export type DemoBusiness = "store" | "app" | "saas";
+export const DEMO_BUSINESSES: Record<DemoBusiness, { label: string; about: string; settings: { currency: string; timeZone: string; monthlyBudget: number | null; minSpend: number | null }; economics: Economics }>;
+export const DEMO_FUNNELS: Record<"app" | "saas", Array<[string, string, string, number, number, number, number, string, number, number]>>;
+export function rng(seed: number): () => number;
+export function demoRows(endDate: string, days?: number): MetricRow[];
+export function demoStoreRows(endDate: string, days?: number): Array<{ date: string; kind: "ga4" | "shopify"; sourceId: string; orders: number; revenue: number; sessions: number; currency: string }>;
+export function demoFinalRows(business: DemoBusiness, endDate: string, days?: number): MetricRow[];
+export function demoArrived(business: DemoBusiness, provider: "google" | "meta", age: number): number;
+export function demoReportedRows(business: DemoBusiness, asOf: string, days?: number): Array<MetricRow & { syncedOn: string }>;
+export function demoSnapshots(business: DemoBusiness, asOf: string, days?: number, syncs?: number): Snapshot[];
+export function demoOutcomes(business: DemoBusiness, asOf: string, days?: number): OutcomeRow[];

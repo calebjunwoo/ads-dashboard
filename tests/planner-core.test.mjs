@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { allocate, fitCurves, nnls, planBudget, steadyResponse } from "../lib/planner-core.mjs";
+import { allocate, checkAmounts, fitCurves, nnls, planBudget, rebalance, scoreSplit, steadyResponse } from "../lib/planner-core.mjs";
 
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const gauss = r => Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r());
@@ -136,5 +136,55 @@ describe("no confident move", () => {
     assert.equal(plan.confident, false);
     for (const u of plan.units) assert.equal(u.recommended, u.current);
     assert.ok(plan.warnings.some(w => /No move/.test(w)));
+  });
+});
+
+describe("trying your own split", () => {
+  const sim = simulate({ seed: 3, units: [{ id: "a", weight: 1400, half: 200, decay: 0.2, mean: 80 }, { id: "b", weight: 300, half: 40, decay: 0.2, mean: 120 }, { id: "c", weight: 700, half: 90, decay: 0.2, mean: 60 }] });
+  const flat = sim.spend[0].map((_, t) => 50 * (0.98 + 0.04 * ((t * 7919) % 13) / 13));
+  const plan = planBudget({ units: [...sim.units.map((u, j) => ({ id: u.id, name: u.id, spend: sim.spend[j], revenue: sim.unitRevenue[j] })), { id: "flat", name: "Flat", spend: flat, revenue: flat.map(x => 3 * x) }], startWeekday: 0, nBoot: 8 });
+  const current = Object.fromEntries(plan.units.map(u => [u.id, u.current]));
+  it("scores the recommended split exactly as the plan does, and no change as zero", () => {
+    const s = scoreSplit(plan.units, Object.fromEntries(plan.units.map(u => [u.id, u.wouldBe])));
+    for (const k of ["low", "mid", "high"]) assert.ok(Math.abs(s[k] - plan.gain[k]) < 1e-6, k);
+    assert.deepEqual([scoreSplit(plan.units, {}).low, scoreSplit(plan.units, current).high], [0, 0]);
+  });
+  it("does not guess for a campaign whose spend never varied", () => {
+    const s = scoreSplit(plan.units, { flat: 100 });
+    assert.deepEqual([s.mid, s.unscored], [0, ["flat"]]);
+    assert.ok(Math.abs(s.total - s.before - (100 - current.flat)) < 1e-9);
+  });
+  it("shares what a cut frees among the others within 30%, and never cuts them", () => {
+    const amounts = rebalance(plan.units, "b", current.b * 0.85);
+    assert.equal(amounts.b, current.b * 0.85);
+    for (const id of ["a", "c"]) assert.ok(amounts[id] >= current[id] - 1e-9 && amounts[id] <= current[id] * 1.3 + 1e-9);
+    assert.equal(amounts.flat, undefined);
+    const s = scoreSplit(plan.units, amounts);
+    assert.ok(Math.abs(s.total - s.before) < 1e-6);
+  });
+  it("leaves money unspent when the others cannot take it all", () => {
+    const s = scoreSplit(plan.units, rebalance(plan.units, "b", 0));
+    assert.ok(s.total < s.before);
+  });
+});
+
+describe("checkAmounts", () => {
+  const units = [{ id: "a", name: "A", current: 100 }];
+  it("accepts budgets for known campaigns and refuses anything else", () => {
+    assert.deepEqual(checkAmounts(units, { a: 0 }), { a: 0 });
+    for (const bad of [{ a: -1 }, { a: "50" }, { a: null }, { a: 1000 }, { other: 5 }, { a: Infinity }]) assert.throws(() => checkAmounts(units, bad));
+  });
+});
+
+describe("planner input by customers", () => {
+  it("weighs conversions by what they turn into, and keeps the campaign asked for", async () => {
+    const { plannerInput } = await import("../lib/planner-input.mjs");
+    const row = (campaignId, spend, conversions) => ({ date: "2026-12-01", provider: "meta", accountId: "a", campaignId, campaignName: campaignId, spend, conversions, revenue: 0 });
+    const args = { rows: [row("x", 30, 10), row("y", 20, 2), row("z", 5, 1), row("new", 9, 1)], startDate: "2026-12-01", endDate: "2026-12-01", valuePerConversion: { "meta:a:x": 1, "meta:a:y": 50, "meta:a:z": 9 } };
+    const input = plannerInput(args);
+    assert.deepEqual(input.units.map(u => [u.campaignId, u.revenue[0]]), [["x", 10], ["y", 100], ["z", 9]]);
+    assert.equal(input.target, "customers");
+    assert.match(input.fixed[0].reason, /no known customers/);
+    assert.deepEqual(plannerInput({ ...args, maxUnits: 2, include: "meta:a:z" }).units.map(u => u.campaignId), ["x", "z"]);
   });
 });

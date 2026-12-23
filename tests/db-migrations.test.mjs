@@ -66,3 +66,29 @@ describe("store and exchange-rate tables", { skip: !url && "TEST_DATABASE_URL no
     await assert.rejects(pool.query(`INSERT INTO ad_connections (user_id, provider, token_ciphertext) VALUES ('u1', 'tiktok', 'x')`));
   });
 });
+
+describe("conversion history and customer outcomes", { skip: !url && "TEST_DATABASE_URL not set" }, () => {
+  let pool;
+  before(async () => { pool = new pg.Pool({ connectionString: url, max: 2 }); await setupDatabase(pool); await addUser(pool, "u1"); });
+  after(async () => { await pool?.end(); });
+  const account = { userId: "u1", provider: "google", accountId: "snap" };
+  const row = (date, campaignId, conversions) => ({ date, provider: "google", accountId: "snap", campaignId, campaignName: campaignId, spend: 1, impressions: 1, clicks: 1, conversions, revenue: conversions * 10 });
+
+  it("keeps what each sync saw, per account and day, once per sync day", async () => {
+    const { saveSnapshots, snapshotsUntil } = await import("../lib/metrics-store.mjs");
+    await pool.query(`INSERT INTO ad_accounts (user_id, provider, account_id, name) VALUES ('u1', 'google', 'snap', 'Snap') ON CONFLICT DO NOTHING`);
+    await saveSnapshots(pool, [row("2026-12-01", "1", 2), row("2026-12-01", "2", 3), row("2026-12-02", "1", 1), row("2026-10-01", "1", 9)], account, "2026-12-02");
+    await saveSnapshots(pool, [row("2026-12-01", "1", 7)], account, "2026-12-03");
+    await saveSnapshots(pool, [row("2026-12-01", "1", 8)], account, "2026-12-03");
+    const seen = (await snapshotsUntil(pool, "2026-12-03")).map(s => [s.date, s.observedOn, s.conversions, s.revenue]).sort();
+    assert.deepEqual(seen, [["2026-12-01", "2026-12-02", 5, 50], ["2026-12-01", "2026-12-03", 8, 80]]); // the running day and days over 30 back are left out
+  });
+
+  it("replaces a date and campaign that is uploaded again", async () => {
+    const { outcomesBetween, saveOutcomes } = await import("../lib/metrics-store.mjs");
+    const o = { date: "2026-12-01", campaign: "Brand", conversions: 5, qualified: 2, customers: 0 };
+    await saveOutcomes(pool, [o, { ...o, campaign: "Other" }], "u1");
+    await saveOutcomes(pool, [{ ...o, customers: 1 }], "u1");
+    assert.deepEqual((await outcomesBetween(pool, "2026-11-01", "2026-12-31")).map(r => [r.campaign, r.customers]), [["Brand", 1], ["Other", 0]]);
+  });
+});

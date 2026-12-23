@@ -1,130 +1,95 @@
-import { pool } from "@/lib/db";
-import { ratesBetween } from "@/lib/metrics-store.mjs";
-import { campaignTable, channelMix, compare, dailySeries, demoRows, demoStoreRows, previousPeriod, roasBridge, summarize } from "@/lib/overview-core.mjs";
-import { blend, combineStoreDays, convertMetricRows, makeConverter, type CombinedDay } from "@/lib/store-core.mjs";
+import { accountBridge, campaignKey, goalsOf, type Goal } from "@/lib/bridge-core.mjs";
+import { asReported, between, loadDataset, shift } from "@/lib/dataset";
+import type { DemoBusiness } from "@/lib/demo-core.mjs";
+import { campaignTable, channelMix, compare, dailySeries, previousPeriod, summarize } from "@/lib/overview-core.mjs";
+import { blend, type CombinedDay } from "@/lib/store-core.mjs";
 import type { MetricRow } from "@/lib/sync-core.mjs";
-import { todayIn } from "@/lib/sync-core.mjs";
-import { instanceSettings } from "@/lib/sync";
 
 export const RANGES = [7, 14, 30, 90] as const;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type OverviewData = Awaited<ReturnType<typeof loadOverview>>;
 
-function shift(date: string, days: number) {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-}
-
 /** Range from URL params: ?days=7|14|30|90 or ?start=&end=. Defaults to the last 30 complete days. */
-export function resolveRange(params: { days?: string; start?: string; end?: string }, today: string) {
-  const yesterday = shift(today, -1);
-  if (params.start && params.end && DATE.test(params.start) && DATE.test(params.end) && params.start <= params.end && params.end <= today) {
+export function resolveRange(params: { days?: string; start?: string; end?: string }, lastDay: string) {
+  if (params.start && params.end && DATE.test(params.start) && DATE.test(params.end) && params.start <= params.end && params.end <= shift(lastDay, 1)) {
     const span = (Date.parse(params.end) - Date.parse(params.start)) / 86_400_000;
     if (span <= 365) return { startDate: params.start, endDate: params.end, days: null };
   }
   const days = RANGES.find(d => String(d) === params.days) ?? 30;
-  return { startDate: shift(yesterday, -(days - 1)), endDate: yesterday, days };
-}
-
-async function rowsBetween(startDate: string, endDate: string): Promise<MetricRow[]> {
-  const { rows } = await pool.query(
-    `SELECT to_char(m.date, 'YYYY-MM-DD') AS date, m.provider, m.account_id AS "accountId", m.campaign_id AS "campaignId",
-            m.campaign_name AS "campaignName", m.spend::float8 AS spend, m.revenue::float8 AS revenue,
-            m.conversions::float8 AS conversions, m.clicks::float8 AS clicks, m.impressions::float8 AS impressions
-     FROM daily_campaign_metrics m
-     JOIN ad_accounts a ON a.provider = m.provider AND a.account_id = m.account_id AND a.enabled
-     WHERE m.date BETWEEN $1 AND $2`,
-    [startDate, endDate],
-  );
-  return rows;
-}
-
-type StoreRow = Parameters<typeof combineStoreDays>[0][number];
-
-async function storeRowsBetween(startDate: string, endDate: string): Promise<StoreRow[]> {
-  const { rows } = await pool.query(
-    `SELECT to_char(s.date, 'YYYY-MM-DD') AS date, s.kind, s.source_id AS "sourceId", s.orders::float8 AS orders,
-            s.revenue::float8 AS revenue, s.sessions::float8 AS sessions, s.currency
-     FROM store_daily s JOIN data_sources d ON d.kind = s.kind AND d.source_id = s.source_id AND d.enabled
-     WHERE s.date BETWEEN $1 AND $2`,
-    [startDate, endDate],
-  );
-  return rows;
+  return { startDate: shift(lastDay, -(days - 1)), endDate: lastDay, days };
 }
 
 const sumStore = (days: CombinedDay[]) => days.reduce((t, d) => ({ revenue: t.revenue + d.revenue, orders: t.orders + d.orders, sessions: t.sessions + d.sessions }), { revenue: 0, orders: 0, sessions: 0 });
 
-export async function loadOverview(params: { days?: string; start?: string; end?: string }, options: { demo?: boolean } = {}) {
-  const settings = options.demo ? { currency: "AUD", timeZone: "Australia/Melbourne" } : await instanceSettings();
-  if (!settings) return { needsSetup: true as const };
-  const today = todayIn(settings.timeZone);
-  const range = resolveRange(params, today);
+export async function loadOverview(params: { days?: string; start?: string; end?: string }, options: { demo?: DemoBusiness } = {}) {
+  const data = await loadDataset({ demo: options.demo, from: today => previousPeriod(resolveRange(params, shift(today, -1)).startDate, today).startDate });
+  if (!data) return { needsSetup: true as const };
+  const range = resolveRange(params, data.endDate);
   const prev = previousPeriod(range.startDate, range.endDate);
-  let current: MetricRow[];
-  let previous: MetricRow[];
-  let storeCurrent: StoreRow[];
-  let storePrevious: StoreRow[];
-  let lastSync: string | null = null;
-  let missingRates: Array<{ provider: string; accountId: string; currency: string }> = [];
-  let storeMissingRates = 0;
-  if (options.demo) {
-    const all = demoRows(shift(today, -1), 180);
-    const store = demoStoreRows(shift(today, -1), 180);
-    const inRange = <T extends { date: string }>(rows: T[], r: { startDate: string; endDate: string }) => rows.filter(x => x.date >= r.startDate && x.date <= r.endDate);
-    current = inRange(all, range); previous = inRange(all, prev);
-    storeCurrent = inRange(store, range); storePrevious = inRange(store, prev);
-  } else {
-    const [cur, pre, sc, sp, rates, accounts, sync] = await Promise.all([
-      rowsBetween(range.startDate, range.endDate), rowsBetween(prev.startDate, prev.endDate),
-      storeRowsBetween(range.startDate, range.endDate), storeRowsBetween(prev.startDate, prev.endDate),
-      ratesBetween(pool, prev.startDate, range.endDate),
-      pool.query<{ provider: string; account_id: string; currency: string | null }>("SELECT provider, account_id, currency FROM ad_accounts"),
-      pool.query<{ t: string | null }>("SELECT max(finished_at)::text AS t FROM sync_runs WHERE status = 'ok'"),
-    ]);
-    const convert = makeConverter(rates);
-    const currencies = Object.fromEntries(accounts.rows.map(a => [`${a.provider}:${a.account_id}`, a.currency]));
-    const c1 = convertMetricRows(cur, currencies, settings.currency, convert);
-    const c2 = convertMetricRows(pre, currencies, settings.currency, convert);
-    current = c1.rows; previous = c2.rows;
-    missingRates = [...new Map([...c1.missing, ...c2.missing].map(m => [`${m.provider}:${m.accountId}`, m])).values()];
-    storeCurrent = sc; storePrevious = sp;
-    lastSync = sync.rows[0]?.t ?? null;
-    const sCur = combineStoreDays(sc, settings.currency, convert);
-    storeMissingRates = sCur.missingRates;
-  }
-  const convertStore = options.demo ? makeConverter([]) : makeConverter(await ratesBetween(pool, prev.startDate, range.endDate));
-  const storeNow = combineStoreDays(storeCurrent, settings.currency, convertStore).days;
-  const storeBefore = combineStoreDays(storePrevious, settings.currency, convertStore).days;
-  const totals = summarize(current);
-  const prevTotals = summarize(previous);
+  const current = between(data.rows, range.startDate, range.endDate);
+  const previous = between(data.rows, prev.startDate, prev.endDate);
+  const reported = asReported(current);
+
+  // Campaigns with revenue and campaigns that only bring trials or leads are never averaged together.
+  const goals = goalsOf(data.rows);
+  const goal: Goal = data.economics ? (data.economics.model === "store" ? "revenue" : "conversions") : [...goals.values()].includes("revenue") || !goals.size ? "revenue" : "conversions";
+  const of = <T extends MetricRow>(rows: T[], g: Goal) => rows.filter(r => goals.get(campaignKey(r)) === g);
+  // Everything that is compared uses settled numbers on both sides; what is shown matches the platforms.
+  const totals = summarize(of(reported, goal));
+  const settled = summarize(of(current, goal));
+  const before = summarize(of(previous, goal));
+  const other = summarize(of(reported, goal === "revenue" ? "conversions" : "revenue"));
+  const all = summarize(reported), allBefore = summarize(previous);
+
+  const storeNow = between(data.store, range.startDate, range.endDate);
   const storeTotals = sumStore(storeNow);
-  const storeBlend = blend(totals, storeTotals);
-  const storeBlendPrev = blend(prevTotals, sumStore(storeBefore));
+  const store = blend(all, storeTotals), storeBefore = blend(allBefore, sumStore(between(data.store, prev.startDate, prev.endDate)));
   const storeByDate = new Map(storeNow.map(d => [d.date, d]));
+  const arrived = new Map<string, { seen: number; due: number }>();
+  for (const r of current) {
+    const d = arrived.get(r.date) ?? { seen: 0, due: 0 };
+    d.seen += r.reported.conversions; d.due += r.conversions;
+    arrived.set(r.date, d);
+  }
+  const measures = (c: ReturnType<typeof summarize>) => ({ spend: c.spend, cpm: c.impressions ? (c.spend / c.impressions) * 1000 : null, cpc: c.cpc, cpa: c.cpa, roas: c.roas, conversions: c.conversions, ctr: c.ctr, cvr: c.cvr });
+  const shown = new Map(campaignTable(reported, previous, range.startDate, range.endDate).map(c => [campaignKey(c), c]));
   return {
     needsSetup: false as const,
-    demo: Boolean(options.demo),
-    settings,
+    demo: data.demo,
+    settings: data.settings,
+    noun: data.noun,
+    goal,
     range,
     previousRange: prev,
+    spend: all.spend,
     totals,
-    previousTotals: prevTotals,
-    change: compare(totals, prevTotals),
-    bridge: roasBridge(totals, prevTotals),
-    channels: channelMix(current, previous).map(c => ({ ...c, change: compare({ spend: c.spend, cpm: c.cpm, cpc: c.cpc, cpa: c.cpa, roas: c.roas, conversions: c.conversions, ctr: c.ctr, cvr: c.cvr },
-      c.previous ? { spend: c.previous.spend, cpm: c.previous.impressions ? (c.previous.spend / c.previous.impressions) * 1000 : null, cpc: c.previous.cpc, cpa: c.previous.cpa, roas: c.previous.roas, conversions: c.previous.conversions, ctr: c.previous.ctr, cvr: c.previous.cvr } : {}) })),
-    series: dailySeries(current, range.startDate, range.endDate).map(d => ({ ...d, storeRevenue: storeByDate.get(d.date)?.revenue ?? null })),
-    campaigns: campaignTable(current, previous, range.startDate, range.endDate),
+    settled,
+    previousTotals: before,
+    change: { ...compare(settled, before), spend: compare({ spend: all.spend }, { spend: allBefore.spend }).spend },
+    other: other.spend > 0 ? other : null,
+    arriving: { missing: settled.conversions - totals.conversions, learned: data.curves.google.learned || data.curves.meta.learned },
+    bridge: accountBridge(of(current, goal), of(previous, goal), goal),
+    channels: channelMix(of(current, goal), of(previous, goal)).map(c => ({ ...c, change: compare(measures(c), c.previous ? measures(c.previous) : {}) })),
+    series: dailySeries(reported, range.startDate, range.endDate).map(d => {
+      const a = arrived.get(d.date);
+      return { ...d, storeRevenue: storeByDate.get(d.date)?.revenue ?? null, arrived: a?.due ? a.seen / a.due : 1 };
+    }),
+    campaigns: campaignTable(current, previous, range.startDate, range.endDate).map(c => {
+      const now = shown.get(campaignKey(c)) ?? c;
+      return { ...now, change: c.change, goal: goals.get(campaignKey(c)) ?? goal };
+    }),
     store: storeNow.length ? {
-      ...storeBlend,
+      ...store,
       sessions: storeTotals.sessions,
       source: storeNow.some(d => d.source === "shopify") ? "Shopify" : "GA4",
-      change: compare({ storeRevenue: storeBlend.storeRevenue, orders: storeBlend.orders, mer: storeBlend.mer, claimRatio: storeBlend.claimRatio, costPerOrder: storeBlend.costPerOrder },
-        { storeRevenue: storeBlendPrev.storeRevenue, orders: storeBlendPrev.orders, mer: storeBlendPrev.mer, claimRatio: storeBlendPrev.claimRatio, costPerOrder: storeBlendPrev.costPerOrder }),
+      change: compare({ storeRevenue: store.storeRevenue, orders: store.orders, mer: store.mer, claimRatio: store.storeRevenue ? summarize(current).revenue / store.storeRevenue : null, costPerOrder: store.costPerOrder },
+        { storeRevenue: storeBefore.storeRevenue, orders: storeBefore.orders, mer: storeBefore.mer, claimRatio: storeBefore.claimRatio, costPerOrder: storeBefore.costPerOrder }),
     } : null,
-    missingRates,
-    storeMissingRates,
-    lastSync,
+    missingRates: data.missingRates,
+    storeMissingRates: data.storeMissingRates,
+    lastSync: data.lastSync,
+    staleDays: data.staleDays,
     hasData: current.length > 0,
   };
 }

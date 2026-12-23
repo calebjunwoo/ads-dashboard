@@ -1,13 +1,17 @@
-type Page = "overview" | "diagnosis" | "planner" | "connections";
+import { demoHref } from "@/components/demo-bar";
+import type { DemoBusiness } from "@/lib/demo-core.mjs";
 
-export default function AppHeader({ active, demo = false, role }: { active: Page; demo?: boolean; role?: "owner" | "editor" | "viewer" }) {
-  const links: Array<[Page, string, string]> = demo
-    ? [["overview", "/demo", "Overview"], ["diagnosis", "/demo/diagnosis", "Diagnosis"], ["planner", "/demo/planner", "Planner"]]
-    : ([["overview", "/overview", "Overview"], ["diagnosis", "/diagnosis", "Diagnosis"], ["planner", "/planner", "Planner"], ["connections", "/dashboard", "Connections"]] as Array<[Page, string, string]>)
-      .filter(([key]) => key !== "connections" || role !== "viewer");
+type Page = "overview" | "diagnosis" | "economics" | "planner" | "connections";
+const PAGES: Array<[Page, string, string]> = [["overview", "", "Overview"], ["diagnosis", "/diagnosis", "Diagnosis"], ["economics", "/economics", "Economics"], ["planner", "/planner", "Planner"]];
+
+export default function AppHeader({ active, demo, role }: { active: Page; demo?: DemoBusiness; role?: "owner" | "editor" | "viewer" }) {
+  const links = PAGES.map(([key, path, label]) => [key, demo ? demoHref(`/demo${path}`, demo) : path || "/overview", label] as const);
   return <header className="topbar">
-    <a className="brand" href={demo ? "/demo" : "/overview"}>Ads dashboard</a>
-    <nav className="main-nav" aria-label="Main">{links.map(([key, href, label]) => <a key={key} href={href} aria-current={active === key ? "page" : undefined}>{label}</a>)}</nav>
+    <a className="brand" href={links[0][1]}>Ads dashboard</a>
+    <nav className="main-nav" aria-label="Main">
+      {links.map(([key, href, label]) => <a key={key} href={href} aria-current={active === key ? "page" : undefined}>{label}</a>)}
+      {!demo && role !== "viewer" && <a href="/dashboard" aria-current={active === "connections" ? "page" : undefined}>Connections</a>}
+    </nav>
     {demo && <a className="button signin" href="/">Sign in</a>}
   </header>;
 }

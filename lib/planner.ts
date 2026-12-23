@@ -1,73 +1,64 @@
 import { pool } from "@/lib/db";
-import { ratesBetween } from "@/lib/metrics-store.mjs";
-import { demoRows, demoStoreRows } from "@/lib/overview-core.mjs";
+import { loadDataset, shift, HISTORY_DAYS } from "@/lib/dataset";
+import type { DemoBusiness } from "@/lib/demo-core.mjs";
+import { customersOf } from "@/lib/economics";
 import { planBudget, type Plan } from "@/lib/planner-core.mjs";
 import { plannerInput } from "@/lib/planner-input.mjs";
-import { combineStoreDays, convertMetricRows, makeConverter } from "@/lib/store-core.mjs";
-import type { MetricRow } from "@/lib/sync-core.mjs";
-import { todayIn } from "@/lib/sync-core.mjs";
-import { instanceSettings } from "@/lib/sync";
 
-const shift = (d: string, days: number) => new Date(Date.parse(`${d}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-const cache = new Map<string, unknown>(); // plans take about a second; recompute after each sync
+const cache = new Map<string, PlannerData>(); // plans take about a second; recompute after each sync, upload or settings change
 
 export type PlannerData = {
-  needsSetup: false; demo: boolean; currency: string; startDate: string; endDate: string;
-  target: "store" | "platform"; calibration: number; plan: Plan;
+  needsSetup: false; demo: DemoBusiness | null; currency: string; noun: string; startDate: string; endDate: string;
+  target: "store" | "platform" | "customers"; calibration: number; plan: Plan;
+  /** What the next unit of spend must return to pay for itself; null until the margin is known. */
+  breakEven: number | null;
   units: Array<{ id: string; name: string; provider: "google" | "meta"; campaignId: string; accountId: string }>;
   fixed: Array<{ id: string; name: string; provider: "google" | "meta"; reason: string }>;
 };
 
-export async function loadPlanner(options: { demo?: boolean } = {}): Promise<PlannerData | { needsSetup: true }> {
-  const settings = options.demo ? { currency: "AUD", timeZone: "Australia/Melbourne" } : await instanceSettings();
-  if (!settings) return { needsSetup: true };
-  const endDate = shift(todayIn(settings.timeZone), -1);
-  const startDate = shift(endDate, -179);
-  let key = `demo:${endDate}`;
+/** `include` keeps a campaign in the plan when a finding points at it, even if it is a small one. */
+export async function loadPlanner(options: { demo?: DemoBusiness; include?: string | null } = {}): Promise<PlannerData | { needsSetup: true }> {
+  const include = options.include ?? null;
+  let version = "";
   if (!options.demo) {
-    const { rows } = await pool.query<{ t: string | null }>("SELECT max(finished_at)::text AS t FROM sync_runs WHERE status = 'ok'");
-    key = `live:${endDate}:${rows[0]?.t}:${settings.currency}`;
+    const { rows } = await pool.query<{ v: string | null }>(
+      `SELECT concat_ws('|', (SELECT max(finished_at) FROM sync_runs WHERE status = 'ok'), (SELECT max(uploaded_at) FROM campaign_outcomes),
+                            (SELECT count(*) FROM campaign_outcomes), (SELECT updated_at FROM instance_settings WHERE id)) AS v`);
+    version = rows[0]?.v ?? "";
   }
-  if (cache.has(key)) return cache.get(key) as PlannerData;
+  const data = await loadDataset(options);
+  if (!data) return { needsSetup: true };
+  const { endDate } = data;
+  const key = `${options.demo ?? "live"}:${endDate}:${version}:${include}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
 
-  let rows: MetricRow[];
-  let store: Array<{ date: string; revenue: number }>;
-  if (options.demo) {
-    rows = demoRows(endDate, 180);
-    store = combineStoreDays(demoStoreRows(endDate, 180), "AUD", makeConverter([])).days;
-  } else {
-    const [metrics, storeRows, rates, accounts] = await Promise.all([
-      pool.query(
-        `SELECT to_char(m.date, 'YYYY-MM-DD') AS date, m.provider, m.account_id AS "accountId", m.campaign_id AS "campaignId",
-                m.campaign_name AS "campaignName", m.spend::float8 AS spend, m.revenue::float8 AS revenue,
-                m.conversions::float8 AS conversions, m.clicks::float8 AS clicks, m.impressions::float8 AS impressions
-         FROM daily_campaign_metrics m JOIN ad_accounts a ON a.provider = m.provider AND a.account_id = m.account_id AND a.enabled
-         WHERE m.date BETWEEN $1 AND $2`, [startDate, endDate]),
-      pool.query(
-        `SELECT to_char(s.date, 'YYYY-MM-DD') AS date, s.kind, s.source_id AS "sourceId", s.orders::float8 AS orders,
-                s.revenue::float8 AS revenue, s.sessions::float8 AS sessions, s.currency
-         FROM store_daily s JOIN data_sources d ON d.kind = s.kind AND d.source_id = s.source_id AND d.enabled
-         WHERE s.date BETWEEN $1 AND $2`, [startDate, endDate]),
-      ratesBetween(pool, startDate, endDate),
-      pool.query<{ provider: string; account_id: string; currency: string | null }>("SELECT provider, account_id, currency FROM ad_accounts"),
-    ]);
-    const convert = makeConverter(rates);
-    rows = convertMetricRows(metrics.rows as MetricRow[], Object.fromEntries(accounts.rows.map(a => [`${a.provider}:${a.account_id}`, a.currency])), settings.currency, convert).rows;
-    store = combineStoreDays(storeRows.rows, settings.currency, convert).days;
-  }
-  const input = plannerInput({ rows, store, startDate, endDate });
-  const days = new Set(rows.map(r => r.date)).size;
+  const startDate = shift(endDate, 1 - HISTORY_DAYS);
+  const customers = customersOf(data);
+  const value = customers && Object.keys(customers.valuePerConversion).length ? customers.valuePerConversion : null;
+  const input = plannerInput({ rows: data.rows, store: data.store, startDate, endDate, valuePerConversion: value, include });
+  const days = new Set(data.rows.map(r => r.date)).size;
   const plan: Plan = days < 56
     ? { ok: false, reason: `The planner needs at least 56 days of synced history; there are ${days}. The first sync pulls 180 days, so this usually means accounts were added recently or the sync has not run yet.` }
-    : planBudget({ units: input.units, calibration: input.calibration, startWeekday: input.startWeekday });
-  const accountOf = new Map(rows.map(r => [`${r.provider}:${r.accountId}:${r.campaignId}`, r.accountId]));
-  const data: PlannerData = {
-    needsSetup: false, demo: Boolean(options.demo), currency: settings.currency, startDate, endDate,
+    : !value && data.economics && data.economics.model !== "store"
+      ? { ok: false, reason: `The planner compares campaigns on the customers they bring. Upload what became of your ${data.noun}s under Connections and it will start.` }
+      : planBudget({ units: input.units, calibration: input.calibration, startWeekday: input.startWeekday });
+  const accountOf = new Map(data.rows.map(r => [`${r.provider}:${r.accountId}:${r.campaignId}`, r.accountId]));
+  const result: PlannerData = {
+    needsSetup: false, demo: data.demo, currency: data.settings.currency, noun: data.noun, startDate, endDate,
     target: input.target, calibration: input.calibration, plan,
+    breakEven: value ? 1 : data.economics?.model === "store" ? 1 / data.economics.grossMargin : null,
     units: input.units.map(u => ({ id: u.id, name: u.name, provider: u.provider, campaignId: u.campaignId, accountId: accountOf.get(u.id) ?? "" })),
     fixed: input.fixed,
   };
   if (cache.size > 20) cache.clear();
-  cache.set(key, data);
-  return data;
+  cache.set(key, result);
+  return result;
+}
+
+/** A campaign and a change to start from, as linked from a finding: ?unit=google:123:456&change=-30 */
+export function startFrom(params: { unit?: string; change?: string }) {
+  const change = Number(params.change);
+  if (!params.unit || params.unit.length > 200 || !Number.isFinite(change)) return null;
+  return { unit: params.unit, change: Math.min(100, Math.max(-100, Math.round(change))) / 100 };
 }

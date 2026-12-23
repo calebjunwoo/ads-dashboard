@@ -1,0 +1,12 @@
+import type { MetricRow } from "./sync-core.mjs";
+export type Snapshot = { provider: "google" | "meta"; accountId: string; date: string; observedOn: string; conversions: number; revenue: number };
+export type Curves = Record<"google" | "meta", { conversions: number[]; revenue: number[]; learned: boolean }>;
+export type SettledRow = MetricRow & { syncedOn?: string; completeness: number; reported: { conversions: number; revenue: number } };
+export const MAX_AGE: number;
+export const MIN_COMPLETE: number;
+export const DEFAULT_COMPLETENESS: Record<"google" | "meta", number[]>;
+export function completenessAt(curve: number[], age: number): number;
+export function learnCurves(snapshots: Snapshot[]): Curves;
+export function settleRows(rows: Array<MetricRow & { syncedOn?: string }>, curves: Curves, asOf: string): SettledRow[];
+export function lastCompleteDay(rows: Array<{ date: string; syncedOn?: string }>, endDate: string): string;
+export function judgeThrough(curves: Curves, asOf: string, endDate: string, minimum?: number): Record<"google" | "meta", string>;

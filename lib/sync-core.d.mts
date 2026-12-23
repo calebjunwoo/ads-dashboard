@@ -10,7 +10,7 @@ export function redact(message: unknown): string;
 export function runSync(options: {
   accounts: SyncAccount[];
   fetchRows: (account: SyncAccount, range: DateRange) => Promise<AdRow[]>;
-  store: { lastSuccessDate(a: SyncAccount): Promise<string | null>; saveMetrics(rows: MetricRow[]): Promise<void>; recordRun(run: SyncRun): Promise<void> };
+  store: { lastSuccessDate(a: SyncAccount): Promise<string | null>; saveMetrics(rows: MetricRow[]): Promise<void>; saveSnapshots?(rows: MetricRow[], account: SyncAccount, observedOn: string): Promise<void>; recordRun(run: SyncRun): Promise<void> };
   today: string;
 }): Promise<SyncRun[]>;
 export type Source = { userId: string; kind: "ga4" | "shopify"; sourceId: string };

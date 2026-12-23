@@ -7,12 +7,17 @@ type Change = { id: number; created_at: string; provider: string; campaign_name:
 const NEXT: Record<string, Array<[string, string]>> = { proposed: [["approved", "Approve"], ["rejected", "Reject"]], approved: [["applied", "Mark applied"], ["rejected", "Reject"]] };
 
 /** Save the plan as proposed changes, decide on them, and export them. The app never edits an ad account. */
-export default function ChangesPanel({ canPropose, canDecide }: { canPropose: boolean; canDecide: boolean }) {
+export default function ChangesPanel({ canDecide }: { canDecide: boolean }) {
   const [changes, setChanges] = useState<Change[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const load = async () => { const r = await fetch("/api/changes"); if (r.ok) setChanges((await r.json()).changes); };
-  useEffect(() => { load().catch(() => setMessage("Could not load proposed changes.")); }, []);
+  useEffect(() => {
+    const refresh = () => { load().catch(() => setMessage("Could not load proposed changes.")); };
+    refresh();
+    window.addEventListener("changes-saved", refresh); // the split editor saved something
+    return () => window.removeEventListener("changes-saved", refresh);
+  }, []);
   async function act(url: string, init: RequestInit, done: string) {
     setBusy(true); setMessage("");
     try {
@@ -24,7 +29,6 @@ export default function ChangesPanel({ canPropose, canDecide }: { canPropose: bo
   }
   return <section className="card setup-card" aria-labelledby="changes-title">
     <div className="table-tools"><h2 id="changes-title">Proposed changes</h2><div className="tools-right">
-      {canPropose && <button className="button primary" disabled={busy} onClick={() => act("/api/changes", { method: "POST", body: "{}" }, "Saved as proposed changes.")}>Propose this split</button>}
       <a className="button" href="/api/changes/export">Export CSV</a>
     </div></div>
     <p className="muted small">A proposal is approved, then applied by hand in Google Ads or Ads Manager and marked applied here. Every decision records who made it and when.</p>

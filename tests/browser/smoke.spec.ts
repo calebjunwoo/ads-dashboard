@@ -26,7 +26,8 @@ test('demo overview shows sample data and filters campaigns', async ({ page }) =
   await expect(store.getByText(/report .* the revenue the store took/)).toBeVisible();
   const bridge = page.getByRole('region', { name: /Why ROAS moved/ });
   await expect(bridge.getByText(/^ROAS went from/)).toBeVisible();
-  await expect(bridge.getByRole('listitem')).toHaveCount(3);
+  await expect(bridge.getByRole('listitem')).toHaveCount(4);
+  await expect(bridge.getByRole('listitem').first()).toContainText('Budget moved between campaigns');
   await expect(bridge.getByRole('listitem').filter({ hasText: 'Conversion rate' })).toBeVisible();
   const funnel = page.getByRole('region', { name: 'Impressions to conversions' });
   await expect(funnel.getByRole('rowheader', { name: 'Clicks' })).toBeVisible();
@@ -35,6 +36,7 @@ test('demo overview shows sample data and filters campaigns', async ({ page }) =
   await expect(platforms.locator('tbody tr')).toHaveCount(2);
   const rows = page.getByRole('region', { name: /^Campaigns/ }).locator('tbody tr');
   await expect(rows).toHaveCount(8);
+  await expect(rows.filter({ hasText: 'Wholesale enquiries' })).not.toContainText('0.00×');
   await page.getByRole('button', { name: 'Meta Ads' }).click();
   await expect(rows).toHaveCount(4);
   await page.getByLabel('Search campaigns').fill('retarget');
@@ -49,20 +51,42 @@ test('overview redirects anonymous visitors to sign-in', async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
-test('demo diagnosis lists findings with evidence and actions', async ({ page }) => {
+test('demo diagnosis lists findings, says what is too early to tell, and leads to a plan', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/demo');
-  await page.getByRole('link', { name: /See all \d+ findings/ }).click();
-  await expect(page).toHaveURL(/\/demo\/diagnosis$/);
-  const findings = page.locator('.finding');
-  await expect(findings.first()).toBeVisible();
-  await expect(page.getByText('UGC creative test · Q4').first()).toBeVisible();
-  await expect(page.getByText('Possibly held back by its budget')).toBeVisible();
-  await expect(findings.first().getByText('What to do.')).toBeVisible();
-  await expect(page.getByText(/Main cause: a lower conversion rate/)).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'Revenue per conversion' })).toBeVisible();
+  await page.goto('/demo?b=app');
+  await page.getByRole('link', { name: /See all \d+ findings|Open the diagnosis/ }).click();
+  await expect(page).toHaveURL(/\/demo\/diagnosis\?b=app$/);
+  const quality = page.locator('.finding').filter({ hasText: 'Cheap trials that rarely become customers' });
+  await expect(quality).toContainText('Short-form video');
+  await expect(quality.getByText('What to do.')).toBeVisible();
+  const dearer = page.locator('.finding').filter({ hasText: 'Creator ads' });
+  await expect(dearer).toContainText('Main cause: a lower conversion rate');
+  await expect(page.locator('.findings')).not.toContainText('ROAS');
+  await expect(page.getByRole('region', { name: /Too early to tell/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: /How fast conversions arrive/ }).locator('tbody tr')).toHaveCount(2);
+  await quality.getByRole('link', { name: 'Plan a 30% cut' }).click();
+  await expect(page.getByText(/From the diagnosis: Short-form video/)).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('demo economics follows each kind of business to the money', async ({ page }) => {
+  await page.goto('/demo/economics');
+  await expect(page.getByLabel('Key figures').getByText('MER to break even')).toBeVisible();
+  await expect(page.getByRole('region', { name: /Which campaigns pay/ })).toContainText('Loses money');
+  await page.getByRole('link', { name: 'B2B SaaS' }).click();
+  await expect(page.getByText(/brings the cheapest leads/)).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Cost per qualified' })).toBeVisible();
+  await page.getByRole('link', { name: 'Subscription app' }).click();
+  await expect(page.getByRole('region', { name: /From trial to customer/ })).toContainText('Above target');
+});
+
+test('no page scrolls sideways and every menu entry can be reached', async ({ page }) => {
+  for (const b of ['store', 'app', 'saas']) for (const path of ['', '/diagnosis', '/economics', '/planner']) {
+    await page.goto(`/demo${path}?b=${b}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${path} ${b}`).toBeLessThanOrEqual(0);
+    await expect(page.getByRole('link', { name: 'Planner' })).toBeInViewport({ ratio: 0.9 });
+  }
 });
 
 test('demo planner recommends a split with a range', async ({ page }) => {
@@ -71,8 +95,18 @@ test('demo planner recommends a split with a range', async ({ page }) => {
   await page.goto('/demo/planner');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/A better split for next week|No move recommended this week/);
   await expect(page.getByText(/5th to 95th percentile|the range runs from/)).toBeVisible();
-  await expect(page.locator('tbody tr')).toHaveCount(6);
+  await expect(page.locator('.split-table tbody tr')).toHaveCount(7);
   await expect(page.getByText(/no revenue \(lead generation\), kept as is/)).toBeVisible();
+  // Typing a budget updates the expected result; going back to today clears it.
+  const result = page.locator('.split-result');
+  await page.getByRole('button', { name: 'As it is now' }).click();
+  await expect(result).toContainText('none');
+  const budget = page.getByLabel('Daily budget for Retargeting · 30-day visitors');
+  await budget.fill('0');
+  await expect(result.locator('strong').first()).toHaveClass('loss');
+  await expect(result).toContainText('on now');
+  const box = await budget.boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   expect(errors).toEqual([]);
 });
 
