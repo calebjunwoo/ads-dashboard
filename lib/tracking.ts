@@ -1,3 +1,4 @@
+import type { LedgerPage } from "@/lib/ideas-store.mjs";
 import { summarizeTracking, type TrackingStatus, type TrackingSummary } from "@/lib/tracking-core.mjs";
 
 /** The tracking server in tracking/, if this install runs one. */
@@ -19,6 +20,17 @@ export async function trackingSummary(): Promise<{ configured: false } | { confi
   } catch {
     return { configured: true, error: "Could not reach the tracking server." };
   }
+}
+
+/** One page of the tracking server's payment ledger, or null when this install has none. */
+export function paymentLedger(): ((after: number) => Promise<LedgerPage>) | null {
+  const t = target();
+  if (!t) return null;
+  return async after => {
+    const res = await fetch(`${t.url}/payments?after=${after}`, { headers: { authorization: `Bearer ${t.token}` }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(res.status === 404 ? "The tracking server is older than 0.4.0 and keeps no payments. Update it." : `The tracking server answered ${res.status}`);
+    return res.json();
+  };
 }
 
 /** Sends the failed deliveries again. This reaches the ad platforms, so only editors may call it. */

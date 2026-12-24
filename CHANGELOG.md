@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0
+
+- **Ideas page.** One ID per campaign idea (`PL014`), read from ad names and links, kept by the site tag, and carried through forms, CRM and orders to the payment. Shows 60-day payback by idea with a likely range, the ads where the ID gets lost, and how far spend and payments are from totals read off the ad platforms, Shopify and the payment provider. See [docs/ideas.md](docs/ideas.md).
+- The sync also pulls spend by single ad (asset groups for Performance Max) and payments from the tracking server. A failure there does not affect the other pages.
+- Payments can be uploaded as a CSV; customers are hashed while it is read.
+
+Upgrading: run `npm run db:migrate`, and update the tracking server to 0.4.0 for payments. The first sync takes longer because it pulls 180 days of single ads.
+
 ## 2.1.0 (2026-12-24)
 
 - **Page views and product events.** The tracking server accepts Segment's format and writes to a PostgreSQL or BigQuery warehouse you own. dbt models turn the rows into visits, channels and conversions. See [tracking/docs/events.md](tracking/docs/events.md).

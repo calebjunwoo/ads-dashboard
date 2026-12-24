@@ -1,8 +1,8 @@
 import { demoHref } from "@/components/demo-bar";
 import type { DemoBusiness } from "@/lib/demo-core.mjs";
 
-type Page = "overview" | "diagnosis" | "economics" | "planner" | "connections";
-const PAGES: Array<[Page, string, string]> = [["overview", "", "Overview"], ["diagnosis", "/diagnosis", "Diagnosis"], ["economics", "/economics", "Economics"], ["planner", "/planner", "Planner"]];
+type Page = "overview" | "diagnosis" | "economics" | "ideas" | "planner" | "connections";
+const PAGES: Array<[Page, string, string]> = [["overview", "", "Overview"], ["diagnosis", "/diagnosis", "Diagnosis"], ["economics", "/economics", "Economics"], ["ideas", "/ideas", "Ideas"], ["planner", "/planner", "Planner"]];
 
 export default function AppHeader({ active, demo, role }: { active: Page; demo?: DemoBusiness; role?: "owner" | "editor" | "viewer" }) {
   const links = PAGES.map(([key, path, label]) => [key, demo ? demoHref(`/demo${path}`, demo) : path || "/overview", label] as const);

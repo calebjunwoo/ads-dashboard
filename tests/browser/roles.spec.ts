@@ -120,6 +120,29 @@ test('from synced data to an approved budget change, for a business that sells t
   expect((await page.request.post('/api/changes', { data: { amounts: { 'meta:other:1': 5 } } })).status()).toBe(400);
 });
 
+test('ideas: payments from a CSV and a total read off Ads Manager reach the page', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel(/email/i).fill(owner.email);
+  await page.getByLabel(/password/i).fill(owner.password);
+  await page.locator('form').getByRole('button', { name: /sign in/i }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  await page.goto('/ideas');
+  await expect(page.getByText(/No payments yet/)).toBeVisible();
+  const ago = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const csv = `date,customer,amount,idea_id\n${ago(100)},jane@example.com,420,PY004\n${ago(70)},jane@example.com,420,PY004\nsoon,x,1,PY004`;
+  const tools = page.locator('#idea-tools');
+  await tools.locator('input[type=file]').setInputFiles({ name: 'payments.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await expect(tools.getByRole('status')).toContainText('Read 2 payments, 2 with an idea. Skipped 1, first line 4');
+  await tools.getByLabel('ID', { exact: true }).fill('py004');
+  await tools.getByLabel(/What it says/).fill('Payroll done by Tuesday');
+  await tools.getByRole('button', { name: 'Save' }).first().click();
+  await expect(page.getByRole('row', { name: /PY004 Payroll done by Tuesday/ })).toBeVisible();
+  await tools.getByLabel(/^Total,/).fill('1,000');
+  await tools.getByRole('button', { name: 'Save' }).last().click();
+  await expect(page.getByRole('region', { name: /Does it add up/ })).toContainText('£1,000.00');
+  expect((await page.request.put('/api/control-totals', { data: { month: '2026-13', kind: 'meta', accountId: 'x', amount: 1 } })).status()).toBe(400);
+});
+
 test('a viewer cannot upload results or change what a sale earns', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel(/email/i).fill(viewer.email);
@@ -127,6 +150,7 @@ test('a viewer cannot upload results or change what a sale earns', async ({ page
   await page.locator('form').getByRole('button', { name: /sign in/i }).click();
   await expect(page).toHaveURL(/\/overview$/);
   expect((await page.request.post('/api/outcomes', { data: 'date,campaign,customers\n2026-12-01,A,1', headers: { 'Content-Type': 'text/csv' } })).status()).toBe(403);
+  for (const [method, path] of [['post', '/api/payments'], ['post', '/api/ideas'], ['put', '/api/control-totals']] as const) expect((await page.request[method](path, { data: {} })).status(), path).toBe(403);
   expect((await page.request.put('/api/economics', { data: { model: 'store', grossMargin: 50 } })).status()).toBe(403);
   expect((await page.request.post('/api/changes', { data: {} })).status()).toBe(403);
 });
