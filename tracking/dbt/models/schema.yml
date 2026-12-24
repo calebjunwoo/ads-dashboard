@@ -1,0 +1,65 @@
+version: 2
+
+sources:
+  - name: tracking
+    schema: "{{ var('events_schema') }}"
+    tables:
+      - name: events
+        description: Written by the tracking server. One row per message; repeats are possible on BigQuery.
+
+models:
+  - name: stg_events
+    columns:
+      - name: message_id
+        data_tests: [unique, not_null]
+      - name: type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [track, page, identify]
+  - name: stg_visitors
+    columns:
+      - name: anonymous_id
+        data_tests: [unique, not_null]
+  - name: visit_events
+    description: Events by people (bots left out) with their visit.
+    columns:
+      - name: message_id
+        data_tests: [unique, not_null]
+      - name: visitor_id
+        data_tests: [not_null]
+  - name: visits
+    description: One row per visit, with the channel that brought it.
+    columns:
+      - name: visit_id
+        data_tests: [unique, not_null]
+      - name: channel
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - Paid search
+                  - Paid social
+                  - Display
+                  - Email
+                  - Affiliate
+                  - Organic search
+                  - Organic social
+                  - AI assistant
+                  - Referral
+                  - Other campaign
+                  - Direct
+  - name: conversions
+    description: One row per conversion, credited to the last non-direct visit.
+    columns:
+      - name: conversion_id
+        data_tests: [unique, not_null]
+      - name: visit_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('visits')
+                field: visit_id
+  - name: channels_daily
+    description: Visits and conversions by day, site and channel.

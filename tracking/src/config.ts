@@ -1,5 +1,6 @@
 import type { Destination } from "./consent.js";
 import type { DestinationConfig } from "./destinations.js";
+import { parseServiceAccount, type ServiceAccount } from "./warehouse.js";
 
 export type SendMode = "mock" | "test" | "live";
 type Env = Record<string, string | undefined>;
@@ -18,7 +19,24 @@ const NEEDS: Record<Destination, string[]> = {
   ga4: ["GA4_MEASUREMENT_ID", "GA4_API_SECRET"],
 };
 
+/** Where page views and product events go. Needs at least one write key. */
+export type CollectConfig = {
+  writeKeys: Map<string, string>;
+  countryHeader: string;
+  flushSeconds: number;
+  warehouse:
+    | { kind: "postgres"; url: string; table?: string }
+    | {
+        kind: "bigquery";
+        project: string;
+        table: string;
+        location: string;
+        account: ServiceAccount;
+      };
+};
+
 export type Config = {
+  collect: CollectConfig | null;
   mode: SendMode;
   destinations: Destination[];
   destination: DestinationConfig;
@@ -51,7 +69,7 @@ function number(env: Env, key: string, fallback: number, min: number, max: numbe
   return n;
 }
 
-function origins(raw: string | undefined): string[] {
+export function origins(raw: string | undefined): string[] {
   if (!raw?.trim()) return [];
   return raw.split(",").map((o) => {
     const origin = o.trim();
@@ -67,6 +85,53 @@ function origins(raw: string | undefined): string[] {
     }
     return origin;
   });
+}
+
+/** WRITE_KEYS=key:source,key:source. The source name is stored with every event. */
+export function writeKeys(raw: string | undefined): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const pair of (raw ?? "").split(",").filter((p) => p.trim())) {
+    const [key = "", source = "", ...rest] = pair.trim().split(":");
+    if (key.length < 8 || !/^[a-z0-9_-]+$/.test(source) || rest.length) {
+      throw new Error("WRITE_KEYS takes key:source pairs; keys are at least 8 characters");
+    }
+    keys.set(key, source);
+  }
+  return keys;
+}
+
+export function loadCollect(env: Env): CollectConfig | null {
+  const kind = env.WAREHOUSE || "off";
+  const keys = writeKeys(env.WRITE_KEYS);
+  if (kind === "off") {
+    if (keys.size) throw new Error("WRITE_KEYS is set but WAREHOUSE is off");
+    return null;
+  }
+  if (kind !== "postgres" && kind !== "bigquery") {
+    throw new Error("WAREHOUSE must be off, postgres or bigquery");
+  }
+  const needs =
+    kind === "postgres"
+      ? ["WAREHOUSE_URL"]
+      : ["BIGQUERY_PROJECT", "WAREHOUSE_TABLE", "BIGQUERY_KEY"];
+  const missing = ["WRITE_KEYS", ...needs].filter((k) => !env[k]);
+  if (missing.length) throw new Error(`WAREHOUSE=${kind} needs: ${missing.join(", ")}`);
+  return {
+    writeKeys: keys,
+    countryHeader: env.COUNTRY_HEADER ?? "",
+    // Load jobs into one BigQuery table are limited per day, so those wait longer.
+    flushSeconds: number(env, "FLUSH_SECONDS", kind === "postgres" ? 5 : 300, 1, 3600),
+    warehouse:
+      kind === "postgres"
+        ? { kind, url: env.WAREHOUSE_URL as string, table: env.WAREHOUSE_TABLE || undefined }
+        : {
+            kind,
+            project: env.BIGQUERY_PROJECT as string,
+            table: env.WAREHOUSE_TABLE as string,
+            location: env.BIGQUERY_LOCATION || "US",
+            account: parseServiceAccount(env.BIGQUERY_KEY as string),
+          },
+  };
 }
 
 /** Reads and checks every setting at start-up, so a bad install fails before taking traffic. */
@@ -110,6 +175,7 @@ export function loadConfig(env: Env): Config {
   }
 
   return {
+    collect: loadCollect(env),
     mode,
     destinations,
     destination: {

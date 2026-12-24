@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { type Context, Hono } from "hono";
+import { createCollector } from "./collector.js";
 import {
   conversionFromStageChange,
   fromHubspot,
@@ -25,6 +26,7 @@ import {
 } from "./shop.js";
 import type { StatsStore } from "./stats.js";
 import { TAG_JS } from "./tag.js";
+import type { Outbox } from "./warehouse.js";
 
 const MAX_BATCH = 100;
 const MAX_BROWSER_BATCH = 10;
@@ -74,6 +76,13 @@ export type AppDeps = DeliveryDeps & {
   publicUrl: string;
   currency: string;
   routing: Record<string, string> & { default: string };
+  /** Page views and product events. Missing turns /v1 and /lite.js off. */
+  collect?: {
+    writeKeys: Map<string, string>;
+    outbox: Outbox;
+    /** Request header holding the visitor's country, set by a CDN or proxy you control. */
+    countryHeader?: string;
+  };
   now: () => number;
   log: (line: string) => void;
 };
@@ -86,7 +95,7 @@ function tokenMatches(header: string | undefined, token: string): boolean {
 
 type Ctx = Context;
 
-function clientIp(c: Ctx, trustProxy: boolean): string | undefined {
+export function clientIp(c: Ctx, trustProxy: boolean): string | undefined {
   if (trustProxy) {
     const first = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
     if (first) return first;
@@ -97,7 +106,7 @@ function clientIp(c: Ctx, trustProxy: boolean): string | undefined {
 }
 
 /** A fixed one-minute window per key. Memory only; a restart clears it. */
-function rateLimiter(limit: number, now: () => number) {
+export function rateLimiter(limit: number, now: () => number) {
   const windows = new Map<string, { start: number; count: number }>();
   return (key: string): boolean => {
     const t = now();
@@ -147,12 +156,14 @@ export function createApp(deps: AppDeps): Hono {
       deps.hubspotSecret && "hubspot",
       deps.salesforceSecret && "salesforce",
       deps.allowedOrigins.length > 0 && "browser",
+      deps.collect && "collect",
     ].filter(Boolean);
     return c.json({
       mode: deps.status?.mode ?? "mock",
       destinations: deps.status?.destinations ?? deps.config.enabled ?? ["meta", "google", "ga4"],
       inputs,
       deadLetters: deps.deadLetters.count(),
+      warehouse: deps.collect?.outbox.status() ?? null,
       ...deps.stats.summary(),
     });
   });
@@ -341,6 +352,42 @@ export function createApp(deps: AppDeps): Hono {
       await handleOrder("woo", fromWooOrder(order, { defaultConsent: deps.shopDefaultConsent })),
     );
   });
+
+  const collectDeps = deps.collect;
+  if (collectDeps) {
+    const { outbox, writeKeys, countryHeader } = collectDeps;
+    app.route(
+      "/",
+      createCollector({
+        writeKeys,
+        allowedOrigins: deps.allowedOrigins,
+        store: (rows) => outbox.add(rows),
+        allow: rateLimiter(deps.browserLimitPerMinute, deps.now),
+        clientIp: (c) => clientIp(c, deps.trustProxy),
+        country: (c) => (countryHeader ? c.req.header(countryHeader)?.toUpperCase() : undefined),
+        defaultCountry: deps.config.defaultCountry,
+        now: deps.now,
+        log: deps.log,
+        onConversion: async (event, c) => {
+          if (c.req.header("origin")) {
+            const ip = clientIp(c, deps.trustProxy);
+            const ua = c.req.header("user-agent");
+            if (ip) event.user.client_ip = ip;
+            if (ua) event.user.user_agent = ua;
+          }
+          const report = await track(event, deps);
+          deps.log(
+            JSON.stringify({
+              event_id: event.event_id,
+              event_name: event.event_name,
+              duplicate: report.duplicate,
+              outcomes: report.results.map((r) => `${r.destination}:${r.outcome}`),
+            }),
+          );
+        },
+      }),
+    );
+  }
 
   app.post("/replay", async (c) => {
     if (!tokenMatches(c.req.header("authorization"), deps.adminToken)) {
