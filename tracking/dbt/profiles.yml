@@ -1,0 +1,22 @@
+# dbt build --profiles-dir . --target postgres|bigquery
+tracking:
+  target: postgres
+  outputs:
+    postgres:
+      type: postgres
+      host: "{{ env_var('DBT_PG_HOST', 'localhost') }}"
+      port: "{{ env_var('DBT_PG_PORT', '5432') | int }}"
+      user: "{{ env_var('DBT_PG_USER', 'postgres') }}"
+      password: "{{ env_var('DBT_PG_PASSWORD', '') }}"
+      dbname: "{{ env_var('DBT_PG_DATABASE', 'postgres') }}"
+      schema: "{{ env_var('DBT_SCHEMA', 'analytics') }}"
+      sslmode: "{{ env_var('DBT_PG_SSLMODE', 'prefer') }}"
+      threads: 2
+    bigquery:
+      type: bigquery
+      method: service-account
+      keyfile: "{{ env_var('BIGQUERY_KEY_FILE', '') }}"
+      project: "{{ env_var('BIGQUERY_PROJECT', 'project') }}"
+      dataset: "{{ env_var('DBT_SCHEMA', 'analytics') }}"
+      location: "{{ env_var('BIGQUERY_LOCATION', 'US') }}"
+      threads: 2

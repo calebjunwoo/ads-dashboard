@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 (2026-12-24)
+
+- **Page views and product events.** The tracking server accepts Segment's format and writes to a PostgreSQL or BigQuery warehouse you own. dbt models turn the rows into visits, channels and conversions. See [tracking/docs/events.md](tracking/docs/events.md).
+- **Docker images** for the dashboard and the tracking server with each release, for amd64 and arm64.
+
+Nothing to do when upgrading; collection is off until `WAREHOUSE` is set.
+
 ## 2.0.0 (2026-12-24)
 
 Built around three kinds of business: online stores, subscription apps and B2B software.

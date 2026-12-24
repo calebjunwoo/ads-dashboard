@@ -1,0 +1,30 @@
+name: tracking
+version: "1.0.0"
+config-version: 2
+profile: tracking
+model-paths: [models]
+macro-paths: [macros]
+test-paths: [tests]
+target-path: target
+clean-targets: [target]
+
+vars:
+  # Where the tracking server writes.
+  events_schema: tracking
+  # Days start at midnight here.
+  time_zone: UTC
+  # A gap this long starts a new visit.
+  visit_gap_minutes: 30
+  # How far back a conversion looks for the visit that brought the person.
+  attribution_days: 30
+  # Events that count as a conversion, as sent.
+  conversion_events: ["Order Completed", "Signed Up", "Lead", "Lead Generated"]
+  # Your own domains. Arriving from one of these is not a referral.
+  own_domains: []
+
+models:
+  tracking:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (2026-12-24)
+
+- Page views and product events through the Segment HTTP API, into PostgreSQL or BigQuery, with an outbox on disk.
+- dbt models for visits, channels and conversions with last non-direct credit.
+- `/lite.js`, a cookie-free browser script.
+- `Order Completed`, `Signed Up` and `Lead` go on to the ad platforms under the existing consent and deduplication rules.
+- A build of the collection part for Vercel.
+
 ## 0.2.0 (2026-12-20)
 
 For installing at a client.

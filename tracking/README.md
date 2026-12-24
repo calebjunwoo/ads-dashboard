@@ -2,7 +2,7 @@
 
 Part of [ads-dashboard](../README.md). It runs beside the dashboard (`docker compose --profile tracking up -d` from the repository root), which shows its delivery counts, or on its own.
 
-A small server that takes conversions from a website, a Shopify or WooCommerce store and a CRM, checks them, and sends them to Meta, Google Ads and GA4 in the format each one expects. One instance per client, on any machine with Docker.
+A small server with two jobs. It takes conversions from a website, a Shopify or WooCommerce store and a CRM, checks them, and sends them to Meta, Google Ads and GA4 in the format each one expects. It also records page views and product events in a PostgreSQL or BigQuery warehouse you own, with dbt models for visits, channels and what led to a conversion. One instance per client, on any machine with Docker.
 
 A private version of this pipeline is in use across more than 50 client accounts. This public version runs on sample data and sends nothing to a real ad account unless you set it up to.
 
@@ -15,6 +15,7 @@ A private version of this pipeline is in use across more than 50 client accounts
 - **Failures.** Google reports rejected rows inside a 200 response, and so does GA4's validation endpoint; both count as failures here, not deliveries. 429, 5xx and network errors are retried with exponential backoff, and Retry-After is respected. Other 4xx responses are not retried. Each request carries an idempotency key (`<destination>:<event_id>`). Requests that run out of retries go to a dead-letter store that `POST /replay` resends.
 - **Shop orders.** Shopify `orders/paid` and WooCommerce order webhooks, signature-checked, become one Purchase per order, keyed by the order ID. Test orders and unpaid statuses are ignored. Orders already sent are remembered for good, because WooCommerce fires order updates for weeks. Ad consent comes from order attributes the storefront writes; an order without them counts as consent denied.
 - **The browser.** `/tag.js` gives the site `sst.track()`, which posts the event and returns its ID for the Meta pixel, so the browser and server copies match. Browser posts are accepted only from listed origins, only as web events, and at a per-IP rate. The client IP and browser come from the request, not from the page. Click IDs are stored in a first-party cookie only when ad storage is granted.
+- **Page views and product events.** Segment's libraries can point at this server. Rows wait on disk until the warehouse has them, and raw emails, phones and IP addresses never get there. [docs/events.md](docs/events.md)
 - **Who may send.** Servers need a bearer token. An input with no secret set is off.
 - **CRM webhooks.** HubSpot (signature v3) and Salesforce (a Flow HTTP callout signed with HMAC) both map to one internal lead record. The server scores the lead, picks an owner by region and company size, and promotes a strong lead to MQL. A move to customer becomes an offline Purchase event, sent once.
 
@@ -39,7 +40,7 @@ curl -X POST localhost:3000/events -H "authorization: Bearer $INGEST_TOKEN" -H '
   "value": 49.5, "currency": "AUD" }'
 ```
 
-Endpoints: `POST /events` (up to 100 events from a server, 10 from a browser), `POST /shop/shopify`, `POST /shop/woo`, `POST /crm/hubspot`, `POST /crm/salesforce`, `GET /tag.js`, `GET /health`, and `POST /replay` (needs `Authorization: Bearer <ADMIN_TOKEN>`).
+Endpoints: `POST /events` (up to 100 events from a server, 10 from a browser), `POST /shop/shopify`, `POST /shop/woo`, `POST /crm/hubspot`, `POST /crm/salesforce`, `POST /v1/track`, `/v1/page`, `/v1/identify` and `/v1/batch`, `GET /tag.js`, `GET /lite.js`, `GET /health`, and `POST /replay` (needs `Authorization: Bearer <ADMIN_TOKEN>`).
 
 `SEND_MODE` decides where events go:
 
@@ -53,7 +54,7 @@ Setting it up for a client: [docs/install.md](docs/install.md), then [docs/go-li
 
 ## How it was checked
 
-`npm test` runs 93 unit and HTTP tests. CI also starts it with the dashboard in Docker Compose, sends a signed Shopify order, restarts the container, checks that the same order is not sent again, and checks that the dashboard container can read its status. `npm run validate -- 5000 1` pushes simulated traffic through the real pipeline: 5,000 purchases, about 65% reported by both the pixel and the server, 3% retried by the client, 2% malformed, and 15% without ad consent. The mock platforms fail at the rates in each row. This is the script's output, unedited:
+`npm test` runs the unit and HTTP tests. CI also starts it with the dashboard in Docker Compose, sends a signed Shopify order, restarts the container, checks that the same order is not sent again, and checks that the dashboard container can read its status. `npm run validate -- 5000 1` pushes simulated traffic through the real pipeline: 5,000 purchases, about 65% reported by both the pixel and the server, 3% retried by the client, 2% malformed, and 15% without ad consent. The mock platforms fail at the rates in each row. This is the script's output, unedited:
 
 | scenario | copies received | extra copies before dedup | duplicates sent | malformed rejected | Meta delivered (after replay) | Google delivered (after replay) | GA4 delivered (after replay) | denied-consent events sent to ads | dead letters | after replay | raw email in any request |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -90,9 +91,16 @@ src/delivery.ts      retries, idempotency keys, dead letters, replay
 src/crm.ts           HubSpot and Salesforce adapters, scoring, routing, offline conversions
 src/shop.ts          Shopify and WooCommerce orders
 src/tag.ts           the browser tag
+src/collect.ts       Segment messages cleaned into warehouse rows
+src/collector.ts     the /v1 endpoints
+src/warehouse.ts     the outbox, PostgreSQL and BigQuery
+src/lite.ts          the cookie-free script
+src/serverless.ts    collection alone, for Vercel
 src/config.ts        settings, checked at start-up
 src/google-auth.ts   Google access token refresh
 src/server.ts        HTTP endpoints
 src/transport.ts     mock and HTTP transports
 scripts/validate.ts  the check above
+warehouse/           table definitions
+dbt/                 visits, channels and conversions
 ```
