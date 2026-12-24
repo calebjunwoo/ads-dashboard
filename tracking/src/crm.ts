@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { ideaIn } from "./idea.js";
 import type { TrackingEvent } from "./schema.js";
 
 export type Stage = "lead" | "mql" | "sql" | "opportunity" | "customer";
@@ -17,6 +18,8 @@ export type Lead = {
   /** Ads consent as stored in the CRM. Missing means not given. */
   adsConsent: boolean;
   value?: number;
+  /** The idea that first brought this lead, from the form's hidden field. */
+  ideaId?: string;
 };
 
 type Verified = { ok: true } | { ok: false; reason: string };
@@ -124,6 +127,7 @@ export function fromHubspot(payload: unknown): Lead {
     gclid: str(props.hs_google_click_id),
     adsConsent: str(props.ads_consent) === "true",
     value: num(props.amount),
+    ideaId: ideaIn(props.idea_id),
   });
 }
 
@@ -143,6 +147,7 @@ export function fromSalesforce(payload: unknown): Lead {
     gclid: str(p.GCLID__c),
     adsConsent: p.Ads_Consent__c === true || str(p.Ads_Consent__c) === "true",
     value: num(p.Amount),
+    ideaId: ideaIn(p.Idea_ID__c),
   });
 }
 
@@ -212,6 +217,7 @@ export function conversionFromStageChange(
         external_id: `${lead.crm}:${lead.crmId}`,
       }),
       consent: { ad_storage: consent, ad_user_data: consent },
+      ...(lead.ideaId ? { idea_id: lead.ideaId } : {}),
       value: lead.value,
       currency,
     },

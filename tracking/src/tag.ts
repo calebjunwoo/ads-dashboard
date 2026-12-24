@@ -3,6 +3,8 @@
  *   <script src="https://track.example.com/tag.js" async></script>
  * then call sst.track(name, data, consent). It returns the event ID so the Meta pixel can send
  * the same one: fbq("track", "Lead", {}, { eventID: id }).
+ * sst.idea(consent) returns the campaign idea (PL014) that first brought this visitor, from the
+ * link's idea_id, utm_campaign or utm_content, and puts it in every hidden input named idea_id.
  * The page decides consent (usually from its consent banner). Missing consent counts as denied.
  */
 export const TAG_JS = `(function () {
@@ -28,6 +30,33 @@ export const TAG_JS = `(function () {
     return window.crypto && window.crypto.randomUUID
       ? window.crypto.randomUUID()
       : Date.now().toString(36) + Math.random().toString(36).slice(2);
+  }
+  function ideaInLink() {
+    var params = new URLSearchParams(window.location.search);
+    var names = ["idea_id", "utm_campaign", "utm_content"];
+    for (var i = 0; i < names.length; i++) {
+      var value = params.get(names[i]) || "";
+      var pattern = /(?:^|[^A-Za-z0-9])([A-Za-z]{2,4}\\d{3})(?![A-Za-z0-9])/g;
+      var found, id;
+      while ((found = pattern.exec(value))) {
+        var next = found[1].toUpperCase();
+        if (id && id !== next) return;
+        id = next;
+      }
+      if (id) return id;
+    }
+  }
+  function idea(consent) {
+    var id = cookie("_sst_idea");
+    if (!id) {
+      id = ideaInLink();
+      if (id && consent && consent.ad_storage === "granted") setCookie("_sst_idea", id);
+    }
+    if (id && document.querySelectorAll) {
+      var inputs = document.querySelectorAll('input[name="idea_id"]');
+      for (var i = 0; i < inputs.length; i++) inputs[i].value = id;
+    }
+    return id;
   }
   function track(name, data, consent) {
     data = data || {};
@@ -63,6 +92,8 @@ export const TAG_JS = `(function () {
       user: user,
       consent: c
     };
+    var ideaId = idea(c);
+    if (ideaId) event.idea_id = ideaId;
     if (data.value !== undefined) event.value = data.value;
     if (data.currency) event.currency = data.currency;
     window.fetch(endpoint, {
@@ -74,6 +105,6 @@ export const TAG_JS = `(function () {
     });
     return event.event_id;
   }
-  window.sst = { track: track };
+  window.sst = { track: track, idea: idea };
 })();
 `;

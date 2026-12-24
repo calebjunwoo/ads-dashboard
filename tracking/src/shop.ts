@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { ideaIn, ideaInUrl } from "./idea.js";
 import type { TrackingEvent } from "./schema.js";
 
 type Verified = { ok: true } | { ok: false; reason: string };
@@ -77,6 +78,12 @@ function clickIds(landing: string | undefined, eventMs: number) {
   return { gclid, fbc: fbclid ? `fb.1.${eventMs}.${fbclid}` : undefined };
 }
 
+/** The idea the storefront wrote on the order, or the one in the landing page's address. */
+function idea(attrs: Map<string, string>, landing: string | undefined): { idea_id?: string } {
+  const id = ideaIn(attrs.get("_idea_id")) ?? ideaInUrl(landing);
+  return id ? { idea_id: id } : {};
+}
+
 function clean<T extends Record<string, unknown>>(obj: T): T {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
 }
@@ -123,10 +130,37 @@ export function fromShopifyOrder(input: unknown, opts: ShopOptions): ShopResult 
         ga_client_id: attrs.get("_ga_client_id"),
       }),
       consent: consentFrom(attrs, opts.defaultConsent),
+      ...idea(attrs, str(order.landing_site)),
       value,
       currency: currency.toUpperCase(),
     },
   };
+}
+
+export type ShopRefund = {
+  id: string;
+  orderId: string;
+  atMs: number;
+  amount: number;
+  currency: string;
+};
+
+/** A refunds/create webhook body: the refund transactions that went through, added up. */
+export function fromShopifyRefund(
+  input: unknown,
+): { ok: true; refund: ShopRefund } | { ok: false; reason: string } {
+  const refund = obj(input);
+  const id = str(refund.id);
+  const orderId = str(refund.order_id);
+  const atMs = Date.parse(str(refund.created_at) ?? "");
+  if (!id || !orderId || !Number.isFinite(atMs)) return { ok: false, reason: "incomplete refund" };
+  const done = (Array.isArray(refund.transactions) ? refund.transactions : [])
+    .map(obj)
+    .filter((t) => t.kind === "refund" && t.status === "success");
+  const currency = str(done[0]?.currency)?.toUpperCase();
+  const amount = done.reduce((sum, t) => sum + (money(t.amount) ?? 0), 0);
+  if (!currency || amount <= 0) return { ok: false, reason: "no money returned" };
+  return { ok: true, refund: { id, orderId, atMs, amount, currency } };
 }
 
 const WOO_PAID = new Set(["processing", "completed"]);
@@ -168,6 +202,7 @@ export function fromWooOrder(input: unknown, opts: ShopOptions): ShopResult {
         ga_client_id: attrs.get("_ga_client_id"),
       }),
       consent: consentFrom(attrs, opts.defaultConsent),
+      ...idea(attrs, undefined),
       value,
       currency: currency.toUpperCase(),
     },

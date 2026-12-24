@@ -4,6 +4,7 @@ import { loadConfig } from "./config.js";
 import { DedupStore } from "./dedup.js";
 import { DeadLetterStore } from "./delivery.js";
 import { createGoogleTokenProvider } from "./google-auth.js";
+import { PaymentLedger } from "./payments.js";
 import { createApp, LeadStateStore } from "./server.js";
 import { SentOrderStore } from "./shop.js";
 import { StatsStore } from "./stats.js";
@@ -59,6 +60,7 @@ const app = createApp({
   deadLetters: new DeadLetterStore(`${dir}/dead-letters.db`),
   leads: new LeadStateStore(`${dir}/leads.db`),
   sentOrders: new SentOrderStore(`${dir}/orders.db`),
+  payments: new PaymentLedger(`${dir}/payments.db`),
   stats: new StatsStore(`${dir}/stats.db`),
   status: { mode: config.mode, destinations: config.destinations },
   config: config.destination,

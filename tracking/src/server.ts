@@ -15,9 +15,11 @@ import {
   verifySalesforce,
 } from "./crm.js";
 import { type DeliveryDeps, deliver, replay } from "./delivery.js";
+import type { Payment, PaymentLedger } from "./payments.js";
 import { parseEvent, type TrackingEvent } from "./schema.js";
 import {
   fromShopifyOrder,
+  fromShopifyRefund,
   fromWooOrder,
   type SentOrderStore,
   type ShopResult,
@@ -52,6 +54,7 @@ export class LeadStateStore {
 export type AppDeps = DeliveryDeps & {
   leads: LeadStateStore;
   sentOrders: SentOrderStore;
+  payments: PaymentLedger;
   stats: StatsStore;
   /** What /status reports about the setup. Never secrets. */
   status?: { mode: string; destinations: string[] };
@@ -128,6 +131,19 @@ export function createApp(deps: AppDeps): Hono {
     d.stats.record(report, d.now());
     return report;
   }
+  /** Every sale this server is sure of. Browser events are not: anyone can post one. */
+  function recordPayment(source: Payment["source"], event: TrackingEvent) {
+    if (event.event_name !== "Purchase" || event.value === undefined || !event.currency) return;
+    deps.payments.record({
+      source,
+      id: event.event_id,
+      customer: event.user.external_id ?? event.user.email ?? event.event_id,
+      paidAtMs: event.event_time * 1000,
+      amount: event.value,
+      currency: event.currency.toUpperCase(),
+      ideaId: event.idea_id,
+    });
+  }
   const allowBrowser = rateLimiter(deps.browserLimitPerMinute, deps.now);
   const origins = new Set(deps.allowedOrigins);
 
@@ -169,6 +185,20 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   app.get("/health", (c) => c.json({ ok: true, deadLetters: deps.deadLetters.count() }));
+
+  /** The ledger, oldest first. Ask again with the last `seq` until fewer than `limit` come back. */
+  app.get("/payments", (c) => {
+    if (!tokenMatches(c.req.header("authorization"), deps.adminToken)) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    const whole = (name: string, fallback: number) => {
+      const v = Number(c.req.query(name) ?? fallback);
+      return Number.isInteger(v) && v >= 0 ? v : fallback;
+    };
+    const limit = Math.min(Math.max(whole("limit", 1000), 1), 5000);
+    const payments = deps.payments.after(whole("after", 0), limit);
+    return c.json({ limit, last: deps.payments.last(), payments });
+  });
 
   app.options("/events", (c) => {
     if (!cors(c)) return c.body(null, 204);
@@ -215,6 +245,7 @@ export function createApp(deps: AppDeps): Hono {
         if (ua) parsed.event.user.user_agent = ua;
         if (!ip) delete parsed.event.user.client_ip;
       }
+      if (fromServer) recordPayment("server", parsed.event);
       const report = await track(parsed.event, deps);
       // Log ids and outcomes only; personal data never reaches the log.
       deps.log(
@@ -244,6 +275,7 @@ export function createApp(deps: AppDeps): Hono {
       Math.floor(deps.now() / 1000),
     );
     if (built.ok) {
+      recordPayment(lead.crm, built.event);
       const report = await track(built.event, deps);
       conversion = report.duplicate ? "duplicate" : "sent";
     }
@@ -295,6 +327,7 @@ export function createApp(deps: AppDeps): Hono {
   async function handleOrder(shop: "shopify" | "woo", converted: ShopResult) {
     if (!converted.ok) return { ignored: converted.reason };
     const event: TrackingEvent = converted.event;
+    recordPayment(shop, event);
     if (!deps.sentOrders.claim(shop, event.event_id)) return { duplicate: true };
     const report = await track(event, deps);
     deps.log(
@@ -320,12 +353,20 @@ export function createApp(deps: AppDeps): Hono {
     if (!verified.ok) return c.json({ error: verified.reason }, 401);
     const topic = c.req.header("x-shopify-topic") ?? "";
     // Anything but 2xx makes Shopify retry, so ignored webhooks still get 200.
-    if (topic !== "orders/paid") return c.json({ ignored: `topic ${topic || "missing"}` });
+    if (topic !== "orders/paid" && topic !== "refunds/create")
+      return c.json({ ignored: `topic ${topic || "missing"}` });
     let order: unknown;
     try {
       order = JSON.parse(body);
     } catch {
       return c.json({ error: "body is not JSON" }, 400);
+    }
+    if (topic === "refunds/create") {
+      const r = fromShopifyRefund(order);
+      if (!r.ok) return c.json({ ignored: r.reason });
+      const refund = deps.payments.refund(r.refund);
+      deps.log(JSON.stringify({ shop: "shopify", refund_id: r.refund.id, refund }));
+      return c.json({ refund });
     }
     return c.json(
       await handleOrder(
