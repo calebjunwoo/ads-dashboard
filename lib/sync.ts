@@ -1,10 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
-import { fetchReport } from "@/lib/ad-platforms";
+import { fetchAdDetail, fetchReport } from "@/lib/ad-platforms";
 import { pool } from "@/lib/db";
 import type { Economics } from "@/lib/economics-core.mjs";
+import { pullPayments, saveAdDetail } from "@/lib/ideas-store.mjs";
 import { lastSuccessDate, recordRun, saveMetrics, saveRates, saveSnapshots, saveStoreDays } from "@/lib/metrics-store.mjs";
 import { fetchEcbRates, fetchGa4Days, fetchShopifyDays } from "@/lib/store-sources";
 import { redact, runSourceSync, runSync, syncWindow, todayIn, type Source, type SyncAccount } from "@/lib/sync-core.mjs";
+import { paymentLedger } from "@/lib/tracking";
 
 export async function instanceSettings() {
   const { rows } = await pool.query<Record<string, string | null> & { currency: string; time_zone: string }>("SELECT * FROM instance_settings WHERE id");
@@ -62,7 +64,34 @@ export async function syncAll(now = new Date()) {
       recordRun: run => recordRun(pool, run as never),
     },
   });
-  return { runs: [...ads, ...sources], fx: await syncRates(settings.currency, today) };
+  const ideas = await syncIdeas(today, settings.timeZone);
+  return { runs: [...ads, ...sources, ...ideas], fx: await syncRates(settings.currency, today) };
+}
+
+/**
+ * What the Ideas page needs on top: spend by single ad, and payments from the tracking server. Runs after the
+ * campaign totals and keeps its own record, so a failure here never costs the overview its data.
+ */
+async function syncIdeas(today: string, timeZone: string) {
+  const runs: unknown[] = [];
+  const attempt = async (run: { userId: string; provider: string; accountId: string }, work: (range: { startDate: string; endDate: string }) => Promise<number>) => {
+    const range = syncWindow({ today, lastSuccessDate: await lastSuccessDate(pool, run as never) });
+    let done;
+    try { done = { ...run, ...range, status: "ok" as const, rows: await work(range), error: null }; }
+    catch (error) { done = { ...run, ...range, status: "error" as const, rows: 0, error: redact(error instanceof Error ? error.message : error) }; }
+    await recordRun(pool, done as never);
+    runs.push(done);
+  };
+  for (const a of await enabledAccounts()) {
+    await attempt({ userId: a.userId, provider: `${a.provider}:ads`, accountId: a.accountId }, async range => {
+      const rows = await fetchAdDetail(a.userId, a.provider, { accountId: a.accountId, managerId: a.managerId ?? undefined, ...range });
+      await saveAdDetail(pool, a, range, rows);
+      return rows.length;
+    });
+  }
+  const ledger = paymentLedger();
+  if (ledger) await attempt({ userId: "system", provider: "tracking", accountId: "payments" }, () => pullPayments(pool, ledger, ms => todayIn(timeZone, new Date(ms))));
+  return runs;
 }
 
 /** Fetch ECB rates when any account or store reports in a currency other than the instance's. */

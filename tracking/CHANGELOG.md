@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- The campaign idea's ID: `sst.idea(consent)` in the browser tag, `idea_id` on events, HubSpot `idea_id`, Salesforce `Idea_ID__c`, and the order attribute `_idea_id` or the Shopify landing page. No ad platform receives it.
+- A ledger of payments, read by the dashboard through `GET /payments` with the admin token. Customers are stored as a keyed hash.
+- Shopify `refunds/create`.
+
 ## 0.3.0 (2026-12-24)
 
 - Page views and product events through the Segment HTTP API, into PostgreSQL or BigQuery, with an outbox on disk.

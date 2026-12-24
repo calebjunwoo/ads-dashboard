@@ -1,5 +1,6 @@
 import { DedupStore } from "../src/dedup.js";
 import { DeadLetterStore, type Transport } from "../src/delivery.js";
+import { PaymentLedger } from "../src/payments.js";
 import { type AppDeps, createApp, LeadStateStore } from "../src/server.js";
 import { SentOrderStore } from "../src/shop.js";
 import { StatsStore } from "../src/stats.js";
@@ -23,6 +24,7 @@ export function setup(statuses: number[] = [200], overrides: Partial<AppDeps> = 
     deadLetters: new DeadLetterStore(),
     leads: new LeadStateStore(),
     sentOrders: new SentOrderStore(),
+    payments: new PaymentLedger(),
     stats: new StatsStore(),
     config: {
       metaPixelId: "1",

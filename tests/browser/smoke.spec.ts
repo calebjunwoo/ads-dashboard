@@ -81,9 +81,29 @@ test('demo economics follows each kind of business to the money', async ({ page 
   await expect(page.getByRole('region', { name: /From trial to customer/ })).toContainText('Above target');
 });
 
+test('demo ideas ranks ideas by payback, shows what does not add up, and where the trail breaks', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/demo/ideas');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('RS014 earns back the most');
+  const table = page.getByRole('region', { name: /60-day payback by idea/ });
+  await expect(table.getByRole('row', { name: /RS014/ })).toContainText('Money back');
+  await expect(table.getByRole('row', { name: /RS021/ })).toContainText('Not earned back');
+  await expect(table.getByRole('row', { name: /RS017/ })).toContainText('Fix its links first');
+  await expect(table.getByRole('row', { name: /RS023/ })).toContainText('Too early');
+  await expect(table.getByRole('row', { name: /^Unknown/ })).toBeVisible();
+  const checks = page.getByRole('region', { name: /Does it add up/ });
+  await expect(checks.getByRole('row', { name: /Sep 2026, Meta Ads/ })).toContainText('\u22123.3%');
+  await expect(checks.getByRole('columnheader', { name: 'Shopify' })).toBeVisible();
+  await expect(page.getByRole('region', { name: /Where the trail breaks/ })).toContainText('carry different IDs');
+  await page.getByRole('link', { name: 'B2B SaaS' }).click();
+  await expect(page.getByText(/Nobody pays back a subscription in 60 days/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('no page scrolls sideways and every menu entry can be reached', async ({ page }, info) => {
   if (info.project.name === 'mobile') await page.setViewportSize({ width: 360, height: 700 }); // the narrowest common phones
-  for (const b of ['store', 'app', 'saas']) for (const path of ['', '/diagnosis', '/economics', '/planner']) {
+  for (const b of ['store', 'app', 'saas']) for (const path of ['', '/diagnosis', '/economics', '/ideas', '/planner']) {
     await page.goto(`/demo${path}?b=${b}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${path} ${b}`).toBeLessThanOrEqual(0);
     await expect(page.getByRole('link', { name: 'Planner' })).toBeInViewport({ ratio: 0.9 });

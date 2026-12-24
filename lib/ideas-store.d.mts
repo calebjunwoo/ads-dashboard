@@ -1,0 +1,18 @@
+import type { Pool } from "pg";
+import type { AdDetailRow } from "./ad-detail-core.mjs";
+import type { LinkStatus } from "./idea-id-core.mjs";
+import type { ControlTotal, Payment } from "./ideas-core.mjs";
+import type { StoredPayment } from "./payments-core.mjs";
+import type { DateRange } from "./sync-core.mjs";
+type Provider = "google" | "meta";
+export type AdSpendRow = { date: string; provider: Provider; accountId: string; adId: string; campaignId: string; campaignName: string; name: string; ideaId: string | null; nameId: string | null; linkId: string | null; status: LinkStatus; spend: number };
+export function saveAdDetail(pool: Pool, account: { provider: Provider; accountId: string }, range: DateRange, rows: AdDetailRow[]): Promise<void>;
+export function adsBetween(pool: Pool, start: string, end: string): Promise<AdSpendRow[]>;
+export function savePayments(pool: Pool, source: "tracking" | "upload", rows: Array<StoredPayment & { seq?: number }>): Promise<void>;
+export type LedgerPage = { limit: number; last: number; payments: Array<{ seq: number; payment_id: string; customer: string; paid_at: number; amount: number; currency: string; idea_id: string | null }> };
+export function pullPayments(pool: Pool, fetchPage: (after: number) => Promise<LedgerPage>, toDate: (ms: number) => string): Promise<number>;
+export function paymentsUntil(pool: Pool, end: string): Promise<Array<Payment & { currency: string }>>;
+export function listIdeas(pool: Pool): Promise<Array<{ id: string; name: string }>>;
+export function saveIdea(pool: Pool, idea: { id: string; name: string }, userId: string): Promise<void>;
+export function controlTotals(pool: Pool): Promise<ControlTotal[]>;
+export function saveControlTotal(pool: Pool, total: Omit<ControlTotal, "amount"> & { amount: number | null }, userId: string): Promise<void>;

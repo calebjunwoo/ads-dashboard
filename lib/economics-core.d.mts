@@ -19,6 +19,7 @@ export type StoreCampaign = Id & { spend: number; revenue: number; conversions: 
 export type StoreEconomics = { breakEven: number; calibration: number; spend: number; revenue: number; mer: number | null; contribution: number; campaigns: StoreCampaign[]; withoutRevenue: Array<{ campaignName: string; provider: "google" | "meta"; spend: number }> };
 export const MODELS: Record<Model, { label: string; noun: string }>;
 export function validateEconomics(input: Record<string, unknown>): Economics;
+export function marginOver(inputs: Economics, months: number): number;
 export function customerValue(inputs: Economics): number;
 export function targetCost(inputs: Economics): number;
 export function monthsToPayBack(cost: number, inputs: Economics): number;

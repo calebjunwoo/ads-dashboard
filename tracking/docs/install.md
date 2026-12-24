@@ -19,17 +19,26 @@ The dashboard's Connections page then shows the tracking status. Without the das
 
 Put it behind HTTPS on a subdomain of the client's site, for example `track.client.com`, and set `PUBLIC_URL` to that address. A subdomain of the site keeps the browser tag first-party. If a proxy or load balancer sits in front, set `TRUST_PROXY=true` so the client IP comes from `X-Forwarded-For`; leave it `false` otherwise, or a browser could put any address there.
 
-The server keeps four SQLite files in `/data`: the dedup window, orders already sent, CRM stages, and dead letters. Losing them means a repeated webhook could send an order twice, so the disk has to persist. Platforms that wipe the disk on every deploy (plain Cloud Run, for example) are not suitable without a mounted volume.
+The server keeps its SQLite files in `/data`: the dedup window, orders already sent, CRM stages, payments, dead letters and counts. Losing them means a repeated webhook could send an order twice, so the disk has to persist. Platforms that wipe the disk on every deploy (plain Cloud Run, for example) are not suitable without a mounted volume.
 
 ## 2. Connect the inputs
 
 Turn on only what the client uses. An input with no secret set answers 404.
 
-**Shopify.** Create a custom app with the `read_orders` scope and subscribe it to `orders/paid`, pointing at `https://track.client.com/shop/shopify`. Put the app's client secret in `SHOPIFY_WEBHOOK_SECRET`. If the client also runs Shopify's own Meta or Google channel with its server-side sending on, turn that destination off here (`DESTINATIONS=ga4`, for example), or the platform receives two server copies with different IDs and counts both.
+**Shopify.** Create a custom app with the `read_orders` scope and subscribe it to `orders/paid` (and `refunds/create`, if the dashboard's Ideas page is used), pointing at `https://track.client.com/shop/shopify`. Put the app's client secret in `SHOPIFY_WEBHOOK_SECRET`. If the client also runs Shopify's own Meta or Google channel with its server-side sending on, turn that destination off here (`DESTINATIONS=ga4`, for example), or the platform receives two server copies with different IDs and counts both.
 
 **WooCommerce.** WooCommerce → Settings → Advanced → Webhooks: topic "Order updated", delivery URL `https://track.client.com/shop/woo`, and a secret that also goes in `WOO_WEBHOOK_SECRET`. The server sends an order the first time it reaches processing or completed, and never again for that order.
 
 **Consent and click IDs on orders.** Orders carry no ad consent. The server reads it from order attributes (`note_attributes` on Shopify, `meta_data` on WooCommerce) named `_ad_storage` and `_ad_user_data`, with values `granted` or `denied`. The storefront has to write them at checkout, from its consent banner. Orders without them use `SHOP_DEFAULT_CONSENT`, which is `denied`: Meta and Google then receive nothing and GA4 receives the event without personal data. Change it only where the client has a legal basis to send without a recorded choice. The same attributes can carry `_gclid`, `_fbp`, `_fbc` and `_ga_client_id`. Without them, the server takes `gclid` and `fbclid` from Shopify's landing page URL when present.
+
+**The campaign idea on orders.** For the dashboard's [Ideas page](../../docs/ideas.md), the storefront also writes `_idea_id`. On Shopify, where the consent banner reports a choice:
+
+```html
+<script>
+  const id = sst.idea({ ad_storage: "granted" }); // pass the visitor's real choice
+  if (id) fetch("/cart/update.js", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ attributes: { _idea_id: id } }) });
+</script>
+```
 
 **Lead forms on the site.** Add the tag and call it when the form is sent:
 

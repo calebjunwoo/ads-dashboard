@@ -27,6 +27,11 @@ export const EventSchema = z
     page_url: z.string().url().optional(),
     user: UserSchema,
     consent: z.object({ ad_storage: ConsentValue, ad_user_data: ConsentValue }),
+    /** The campaign idea that first brought this person. Kept here; no destination receives it. */
+    idea_id: z
+      .string()
+      .regex(/^[A-Z]{2,4}\d{3}$/)
+      .optional(),
     value: z.number().nonnegative().optional(),
     currency: z.string().length(3).optional(),
   })

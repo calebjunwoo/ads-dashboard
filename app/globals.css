@@ -239,6 +239,23 @@ tbody tr:hover { background: var(--wash); }
 .range-value small { display: block; font-weight: 400; font-size: 11.5px; color: var(--faint); }
 .economics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0 14px; max-width: 920px; }
 
+/* Ideas */
+.idea-id { font-weight: 700; margin-right: 4px; }
+.idea-campaign { display: block; font-weight: 400; font-size: 11.5px; }
+.ideas-table tbody th[scope="row"] { min-width: 190px; white-space: normal; }
+tfoot th, tfoot td { border-top: 1px solid var(--rule); border-bottom: 0; font-weight: 600; color: var(--ink); font-size: 13.5px; }
+.checks + .checks, .table-scroll + .table-scroll { margin-top: 18px; }
+th.left, td.fix { text-align: left; }
+td.fix { white-space: normal; min-width: 260px; max-width: 46ch; }
+.idea-form { display: flex; flex-wrap: wrap; align-items: end; gap: 0 12px; }
+.idea-form .button { margin-bottom: 12px; height: 38px; }
+.idea-form .field:nth-child(2) { flex: 1 1 220px; max-width: 420px; }
+.idea-places { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 6px 16px; margin: 8px 0 0; font-size: 13px; max-width: 90ch; }
+.idea-places dt { font-weight: 600; }
+.idea-places dd { margin: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 560px) { .ideas-table tbody th[scope="row"] { min-width: 128px; } .ideas-table th, .ideas-table td { padding-right: 8px; padding-left: 6px; } }
+
 /* Planner */
 .split-result { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 40px; padding-bottom: 14px; }
 .split-result > div:not(.seg) { display: grid; }

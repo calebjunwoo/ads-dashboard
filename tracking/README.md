@@ -40,7 +40,7 @@ curl -X POST localhost:3000/events -H "authorization: Bearer $INGEST_TOKEN" -H '
   "value": 49.5, "currency": "AUD" }'
 ```
 
-Endpoints: `POST /events` (up to 100 events from a server, 10 from a browser), `POST /shop/shopify`, `POST /shop/woo`, `POST /crm/hubspot`, `POST /crm/salesforce`, `POST /v1/track`, `/v1/page`, `/v1/identify` and `/v1/batch`, `GET /tag.js`, `GET /lite.js`, `GET /health`, and `POST /replay` (needs `Authorization: Bearer <ADMIN_TOKEN>`).
+Endpoints: `POST /events` (up to 100 events from a server, 10 from a browser), `POST /shop/shopify`, `POST /shop/woo`, `POST /crm/hubspot`, `POST /crm/salesforce`, `POST /v1/track`, `/v1/page`, `/v1/identify` and `/v1/batch`, `GET /tag.js`, `GET /lite.js`, `GET /health`, `GET /payments` (admin token), and `POST /replay` (needs `Authorization: Bearer <ADMIN_TOKEN>`).
 
 `SEND_MODE` decides where events go:
 
@@ -91,6 +91,8 @@ src/delivery.ts      retries, idempotency keys, dead letters, replay
 src/crm.ts           HubSpot and Salesforce adapters, scoring, routing, offline conversions
 src/shop.ts          Shopify and WooCommerce orders
 src/tag.ts           the browser tag
+src/idea.ts          the campaign idea's ID
+src/payments.ts      the payment ledger
 src/collect.ts       Segment messages cleaned into warehouse rows
 src/collector.ts     the /v1 endpoints
 src/warehouse.ts     the outbox, PostgreSQL and BigQuery
