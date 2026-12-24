@@ -16,7 +16,7 @@ browser or server ──> /v1/track, /v1/page, /v1/identify, /v1/batch
 3. **Send events**, in one of two ways:
    - *A Segment library.* The server speaks the Segment HTTP API, so set the library's host. Node: `new Analytics({ writeKey, host: "https://track.example.com" })`.
    - *The cookie-free script.* `<script src="https://track.example.com/lite.js" data-key="WRITE_KEY" defer></script>` sends a page view, and `lite.track("Demo Requested", { plan: "team" })` sends more. List the site in `ALLOWED_ORIGINS`.
-4. **Build the models:** `cd dbt && pip install -r requirements.txt && dbt build --profiles-dir . --target postgres`. Set your time zone, conversion events and own domains in `dbt_project.yml`.
+4. **Build the models:** `cd dbt && pip install -r requirements.txt && dbt build --profiles-dir . --target postgres`. Set your time zone, conversion events and own domains in `dbt_project.yml`, and `count_from` once your set-up tests are done.
 
 `GET /status` shows how many rows are waiting for the warehouse and the last error.
 
@@ -57,6 +57,10 @@ Whether you need a consent banner depends on where your visitors are and what el
 - `scripts/check-warehouse.ts` sends 600 made-up visitors from 15 kinds of arrival through the server into a real PostgreSQL. A fifth of the messages are sent twice, clocks are up to three hours wrong, and the warehouse fails a third of the time, half of those after saving. The models must then give back exactly the visits per channel, conversions per channel and revenue that were sent. CI runs it on every change.
 - Segment's own Node library sends to the server in a test.
 - The BigQuery loader is tested against a stand-in for its jobs API, and CI checks that every model is valid BigQuery SQL. **It has not run against a real BigQuery project yet.**
+
+## In use
+
+[calebjunwoo.com](https://calebjunwoo.com) has run on this since 24 December 2026: `lite.js` on the site, `serverless.ts` on Vercel, an insert-only role on Supabase PostgreSQL. It records page views, opened projects and contact clicks, without cookies. What it collects is on the site's [privacy page](https://calebjunwoo.com/privacy.html).
 
 ## Limits
 

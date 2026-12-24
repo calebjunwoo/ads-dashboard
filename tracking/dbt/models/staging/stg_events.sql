@@ -2,6 +2,9 @@
 with ranked as (
   select *, row_number() over (partition by message_id order by received_at) as copy
   from {{ source('tracking', 'events') }}
+  {%- if var('count_from') %}
+  where received_at >= cast('{{ var("count_from") }}' as {{ 'timestamp' if target.type == 'bigquery' else 'timestamptz' }})
+  {%- endif %}
 ),
 parsed as (
   select
