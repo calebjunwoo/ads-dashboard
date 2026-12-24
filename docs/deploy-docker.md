@@ -13,9 +13,11 @@ For a company that wants the data on its own machine. `docker-compose.yml` runs 
 cp .env.example .env
 # fill in .env: POSTGRES_PASSWORD, BETTER_AUTH_SECRET, BETTER_AUTH_URL, NEXT_PUBLIC_APP_URL,
 # ADS_TOKEN_ENCRYPTION_KEY, CRON_SECRET, and the Google/Meta values
-docker compose up -d --build
+docker compose up -d
 docker compose logs migrate     # "Applied: 0001…" on the first start
 ```
+
+This downloads the images published with each release, for amd64 and arm64. Set `VERSION` in `.env` (for example `VERSION=2.1.0`) to stay on one release. To run the code in your checkout instead, use `docker compose up -d --build`.
 
 Compose builds `DATABASE_URL` for the `app` and `migrate` services from `POSTGRES_PASSWORD`, so leave `DATABASE_URL` in `.env` as it is or remove it.
 
@@ -39,7 +41,7 @@ Metrics can be pulled again, but only as far back as the platforms keep them.
 
 ```bash
 git pull
-docker compose up -d --build
+docker compose pull && docker compose up -d
 ```
 
 `migrate` runs again before the new `app` starts and applies only the new migrations. See [upgrading.md](upgrading.md).

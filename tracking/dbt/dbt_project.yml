@@ -19,6 +19,8 @@ vars:
   attribution_days: 30
   # Events that count as a conversion, as sent.
   conversion_events: ["Order Completed", "Signed Up", "Lead", "Lead Generated"]
+  # Count events from this time on, to leave set-up tests out. Example: "2026-12-24 03:00:00+00"
+  count_from: ""
   # Your own domains. Arriving from one of these is not a referral.
   own_domains: []
 

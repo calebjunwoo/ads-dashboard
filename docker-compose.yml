@@ -18,6 +18,7 @@ services:
       retries: 20
 
   migrate:
+    image: ghcr.io/calebjunwoo/ads-dashboard:${VERSION:-latest}
     build: .
     command: ["node", "scripts/db-setup.mjs"]
     env_file: .env
@@ -29,6 +30,7 @@ services:
     restart: "no"
 
   app:
+    image: ghcr.io/calebjunwoo/ads-dashboard:${VERSION:-latest}
     build: .
     restart: unless-stopped
     env_file: .env
@@ -48,6 +50,7 @@ services:
       retries: 12
 
   scheduler:
+    image: ghcr.io/calebjunwoo/ads-dashboard:${VERSION:-latest}
     build: .
     command: ["node", "scripts/scheduler.mjs"]
     restart: unless-stopped
@@ -59,6 +62,7 @@ services:
         condition: service_healthy
 
   tracking:
+    image: ghcr.io/calebjunwoo/ads-dashboard-tracking:${VERSION:-latest}
     build: ./tracking
     profiles: ["tracking"]
     restart: unless-stopped
